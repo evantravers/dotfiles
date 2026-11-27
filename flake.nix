@@ -20,6 +20,13 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # Rex's flake: prebuilt CLI plus a home-manager module. Preview
+    # channel, to match the Rex app's update channel.
+    rex = {
+      url = "https://pkgs.superlogical.com/rex/nix/preview.tar.gz";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     llm-agents.url = "github:numtide/llm-agents.nix";
     neovim-nightly = {
       url = "github:nix-community/neovim-nightly-overlay";

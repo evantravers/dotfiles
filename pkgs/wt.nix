@@ -1,6 +1,5 @@
-# wt — worktree + agent launcher for rex; see wt/main.go. The rex
-# home-manager module (users/evantravers/rex.nix) wraps it with the PATH
-# its panes need.
+# wt — worktree + agent launcher for rex; see wt/main.go.
+# users/evantravers/rex.nix wraps it with the PATH its panes need.
 { buildGoModule }:
 
 buildGoModule {

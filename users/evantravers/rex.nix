@@ -2,18 +2,35 @@
   config,
   lib,
   pkgs,
+  inputs,
   ...
 }:
 let
-  cfg = config.programs.rex;
+  # Rex's own flake: its home-manager module installs the CLI, the
+  # xterm-rex terminfo entry, the ssh TERM guard, and init.lua.
+  rexPackage = inputs.rex.packages.${pkgs.stdenv.hostPlatform.system}.rex;
 
-  # The rex CLI ships inside the app bundle. Inside rex, REX_BIN_DIR
+  # On macOS the Rex app runs the server and updates itself, so the CLI
+  # must come from the app bundle to match it. Inside rex, REX_BIN_DIR
   # points at the binary for the running server; elsewhere, fall back
   # to the installed copy.
-  rex-cli = pkgs.writeShellScriptBin "rex" ''
+  rex-shim = pkgs.writeShellScriptBin "rex" ''
     dir="''${REX_BIN_DIR:-$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS}"
     exec "$dir/rex" "$@"
   '';
+
+  # The module reads terminfo and the ssh guard from `package`'s share/,
+  # so on macOS pair the shim's bin/ with the flake's share/. On Linux
+  # there's no app to match, so use the flake's binary as-is.
+  rex-cli =
+    if pkgs.stdenv.hostPlatform.isDarwin then
+      pkgs.symlinkJoin {
+        name = "rex-${rexPackage.version}";
+        paths = [ rex-shim ];
+        postBuild = "ln -s ${rexPackage}/share $out/share";
+      }
+    else
+      rexPackage;
 
   # wt — worktree + agent launcher for rex; see pkgs/wt/main.go. init.lua's
   # New Agent…, Remove Worktree… and Switch Session… actions ask in the
@@ -43,17 +60,15 @@ let
   });
 in
 {
-  options.programs.rex = {
-    enable = lib.mkEnableOption "rex integration (wt worktree agent launcher)";
-  };
+  imports = [ inputs.rex.homeManagerModules.default ];
 
-  config = lib.mkIf cfg.enable {
-    home.packages = [
-      rex-cli
-      wt
-    ];
+  config = lib.mkIf config.programs.rex.enable {
+    programs.rex = {
+      package = rex-cli;
+      # rex reads this on `rex config reload`; it doesn't watch the file
+      config = ./.config/rex/init.lua;
+    };
 
-    # rex reads this on `rex config reload`; it doesn't watch the file
-    xdg.configFile."rex/init.lua".source = ./.config/rex/init.lua;
+    home.packages = [ wt ];
   };
 }
