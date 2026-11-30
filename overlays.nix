@@ -29,31 +29,7 @@
   };
 
   llm-agents = _final: prev: {
-    llm-agents =
-      let
-        packages = inputs.llm-agents.packages.${prev.stdenv.hostPlatform.system};
-      in
-      packages
-      // {
-        # Build workmux from the `jj` branch: in colocated jj repos,
-        # `workmux add` creates a jj workspace instead of a git worktree.
-        # Remove this override and the workmux-jj input once jj support
-        # (raine/workmux#59) ships in a release. That can't be detected here
-        # without building the source during evaluation.
-        #
-        # The jj branch's Cargo.lock has drifted from the release tag,
-        # so its vendor hash no longer matches the upstream cargoHash.
-        # Override cargoDeps, not cargoHash (the new fetchCargoVendor
-        # ignores overrideAttrs' cargoHash).
-        workmux = packages.workmux.overrideAttrs (_old: {
-          src = inputs.workmux-jj;
-          doInstallCheck = false;
-          cargoDeps = prev.rustPlatform.fetchCargoVendor {
-            src = inputs.workmux-jj;
-            hash = "sha256-sDWqtgvjedaqn1trzfmrT5rmL7EUXG9d6XNeDi0p7YY=";
-          };
-        });
-      };
+    llm-agents = inputs.llm-agents.packages.${prev.stdenv.hostPlatform.system};
   };
 
   neovim-nightly = final: prev: {

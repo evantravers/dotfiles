@@ -306,8 +306,7 @@
         "nixos-wsl": "nixos-wsl",
         "nixpkgs": "nixpkgs_2",
         "nixpkgs-unstable": "nixpkgs-unstable",
-        "rex": "rex",
-        "workmux-jj": "workmux-jj"
+        "rex": "rex"
       }
     },
     "systems": {
@@ -343,23 +342,6 @@
       "original": {
         "owner": "numtide",
         "repo": "treefmt-nix",
-        "type": "github"
-      }
-    },
-    "workmux-jj": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1795513135,
-        "narHash": "sha256-CENQmWXl4U54enBV+6Cbvk4+Lr0uD4OBsntXBz/Ccyc=",
-        "owner": "raine",
-        "repo": "workmux",
-        "rev": "597d99313361acc371e7d3f874eed74244a32211",
-        "type": "github"
-      },
-      "original": {
-        "owner": "raine",
-        "ref": "jj",
-        "repo": "workmux",
         "type": "github"
       }
     }
