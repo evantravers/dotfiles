@@ -36,6 +36,19 @@ Darwin:
 
 Use 1Password to configure SSH Agent for host
 
+Droplet (DigitalOcean, reached through Rex over Tailscale, no public ports):
+1. Create a one-time Tailscale auth key (tailnet needs MagicDNS and HTTPS certificates). Save it to `./extra/home/evantravers/.config/rex/tailscale-authkey`. Don't commit it.
+2. Create an Ubuntu x86_64 droplet (2 GB RAM or more) with your SSH key.
+3. Install NixOS, building on the droplet:
+   ```
+   nix run github:nix-community/nixos-anywhere -- \
+     --flake .#droplet --build-on-remote \
+     --extra-files ./extra --chown /home/evantravers/.config/rex 1000:100 \
+     root@<ip>
+   ```
+   Then delete `./extra`.
+4. After the reboot, Rex joins the tailnet as `droplet`. Add it as a Rex host and use `rex -S droplet`.
+
 ## Update
 
 `nh` knows where this checkout lives, so from anywhere:

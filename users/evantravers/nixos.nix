@@ -1,10 +1,10 @@
-{ pkgs, ... }: {
+{ lib, pkgs, ... }: {
   nix.settings.experimental-features = [
     "nix-command"
     "flakes"
   ];
 
-  system.stateVersion = "24.11";
+  system.stateVersion = lib.mkDefault "24.11";
 
   # Since we're using fish as our shell
   programs.fish.enable = true;
