@@ -47,9 +47,9 @@
 
             runHook postInstall
           '';
-          postFixup =
-            builtins.replaceStrings [ ".opencode2-wrapped" ] [ ".opencode-wrapped" ]
-              (old.postFixup or "");
+          postFixup = builtins.replaceStrings [ ".opencode2-wrapped" ] [ ".opencode-wrapped" ] (
+            old.postFixup or ""
+          );
           meta = old.meta // {
             mainProgram = "opencode";
           };
@@ -123,20 +123,24 @@
               # require("mini.diff.jj") pulls in mini.diff, which only exists at runtime
               # (provided by mini-nvim), so skip the build-time require check for it.
               nvimSkipModules = [ "mini.diff.jj" ];
-              src = final.runCommand "mini-diff-jj-src"
-                {
-                  nativeBuildInputs = [ final.git final.cacert ];
-                  SSL_CERT_FILE = "${final.cacert}/etc/ssl/certs/ca-bundle.crt";
-                  outputHashMode = "recursive";
-                  outputHashAlgo = "sha256";
-                  outputHash = "sha256-io049uw4g4oN52o7kv2s6reEWQYolCof5tZ+NemZ6zA=";
-                }
-                ''
-                  git clone https://tangled.org/ronshavit.com/mini.diff.jj $out
-                  cd $out
-                  git checkout 593bf6d04c247be9799c4ae57598079cefe538693753134fc66e0d98f4d93808
-                  rm -rf .git
-                '';
+              src =
+                final.runCommand "mini-diff-jj-src"
+                  {
+                    nativeBuildInputs = [
+                      final.git
+                      final.cacert
+                    ];
+                    SSL_CERT_FILE = "${final.cacert}/etc/ssl/certs/ca-bundle.crt";
+                    outputHashMode = "recursive";
+                    outputHashAlgo = "sha256";
+                    outputHash = "sha256-io049uw4g4oN52o7kv2s6reEWQYolCof5tZ+NemZ6zA=";
+                  }
+                  ''
+                    git clone https://tangled.org/ronshavit.com/mini.diff.jj $out
+                    cd $out
+                    git checkout 593bf6d04c247be9799c4ae57598079cefe538693753134fc66e0d98f4d93808
+                    rm -rf .git
+                  '';
             }
         );
   };
