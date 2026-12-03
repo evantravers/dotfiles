@@ -15,6 +15,11 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    disko = {
+      url = "github:nix-community/disko";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     nixos-wsl = {
       url = "github:nix-community/NixOS-WSL";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -73,6 +78,11 @@
         system = "x86_64-linux";
         user = "evantravers";
         wsl = true;
+      };
+
+      nixosConfigurations.droplet = mkSystem "droplet" {
+        system = "x86_64-linux";
+        user = "evantravers";
       };
 
       darwinConfigurations.Theseus = mkSystem "macbook-pro" {
