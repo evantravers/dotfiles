@@ -75,26 +75,6 @@
         );
   };
 
-  fish-darwin-rebuild =
-    final: prev:
-    prev.lib.optionalAttrs prev.stdenv.hostPlatform.isDarwin {
-      fish =
-        let
-          inherit (prev) lib;
-          brokenVersion = "4.7.1";
-          bumped = prev.fish.version != brokenVersion;
-        in
-        lib.warnIf bumped
-          ''
-            fish is now ${prev.fish.version} (was ${brokenVersion} when the darwin codesign workaround was added); re-check nixpkgs#507531 and remove the fish-darwin-rebuild overlay if fixed.
-          ''
-          (
-            prev.fish.overrideAttrs (_old: {
-              NIX_FORCE_LOCAL_REBUILD = "darwin-codesign-fix";
-            })
-          );
-    };
-
   vim-plugin-mini-nvim-main = final: prev: {
     unstable = prev.unstable // {
       vimPlugins = prev.unstable.vimPlugins // {
