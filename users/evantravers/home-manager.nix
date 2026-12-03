@@ -37,7 +37,7 @@
     packages = with pkgs; [
       llm-agents.antigravity-cli
       llm-agents.claude-code
-      llm-agents.opencode
+      llm-agents.opencode2
       llm-agents.openspec
       llm-agents.agent-browser
       amber
