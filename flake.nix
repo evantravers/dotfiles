@@ -52,8 +52,12 @@
 
       forAllSystems = nixpkgs.lib.genAttrs [
         "aarch64-darwin"
+        "aarch64-linux"
         "x86_64-linux"
       ];
+
+      # Boot media, not machines: each one only installs a machine.
+      vmInstaller = nixpkgs.lib.nixosSystem { modules = [ ./machines/vm-installer.nix ]; };
     in
     {
       packages = forAllSystems (
@@ -63,6 +67,11 @@
         in
         {
           inherit (pkgs) jjc wt;
+        }
+        # Installer ISO for nixosConfigurations.vm. Build on aarch64-linux
+        # (see README): nix build .#vm-installer-iso
+        // nixpkgs.lib.optionalAttrs (system == "aarch64-linux") {
+          vm-installer-iso = vmInstaller.config.system.build.isoImage;
         }
       );
 
@@ -82,6 +91,12 @@
 
       nixosConfigurations.droplet = mkSystem "droplet" {
         system = "x86_64-linux";
+        user = "evantravers";
+      };
+
+      # Desktop (niri + quickshell) in a VMware Fusion VM on the Mac
+      nixosConfigurations.vm = mkSystem "vm" {
+        system = "aarch64-linux";
         user = "evantravers";
       };
 
