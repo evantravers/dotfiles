@@ -13,7 +13,7 @@
 
     home-manager.users.evantravers = {
       programs.ssh = {
-        extraConfig = lib.optionalString pkgs.stdenv.isDarwin ''
+        extraConfig = lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''
           Include ~/.orbstack/ssh/config
         '';
       };
