@@ -1,4 +1,9 @@
-{ config, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 {
   imports = [
@@ -143,7 +148,8 @@
 
     # AI
     llama-cpp = {
-      enable = true;
+      # mkDefault: machines without the hardware turn it off.
+      enable = lib.mkDefault true;
       models = [
         {
           name = "gemma";
@@ -161,7 +167,8 @@
     pi.enable = true;
 
     # Comms
-    email.enable = true;
-    tiny.enable = true;
+    # mkDefault: both need `op read`, so machines without 1Password turn them off.
+    email.enable = lib.mkDefault true;
+    tiny.enable = lib.mkDefault true;
   };
 }
