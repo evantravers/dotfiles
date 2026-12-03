@@ -32,7 +32,7 @@ WSL:
 
 Darwin:
 - Install [homebrew](https://brew.sh/)
-- `sudo nix run nix-darwin/nix-darwin-26.05#darwin-rebuild -- switch --flake github:evantravers/dotfiles#Theseus`
+- `sudo nix run nix-darwin/nix-darwin-26.11#darwin-rebuild -- switch --flake github:evantravers/dotfiles#Theseus`
 
 Use 1Password to configure SSH Agent for host
 
