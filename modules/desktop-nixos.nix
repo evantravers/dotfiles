@@ -24,10 +24,30 @@
   # niri and quickshell config (home-manager)
   home-manager.users.evantravers.imports = [ ../users/evantravers/desktop.nix ];
 
+  # Holds the light/dark setting that zenbones-toggle flips (desktop.nix)
+  programs.dconf.enable = true;
+
+  # 1Password app and CLI; the polkit owner lets the CLI and SSH agent
+  # unlock through the app.
+  programs._1password.enable = true;
+  programs._1password-gui = {
+    enable = true;
+    polkitPolicyOwners = [ "evantravers" ];
+  };
+
   environment.systemPackages = with pkgs; [
     ghostty
     fuzzel
     wl-clipboard
+
+    firefox
+    obsidian
+
+    # Discord has no ARM Linux build; vesktop is a Discord client that does.
+    # Slack and Zoom have no ARM Linux build either: use them in Firefox.
+    signal-desktop
+    telegram-desktop
+    vesktop
   ];
 
   fonts.packages = with pkgs; [
