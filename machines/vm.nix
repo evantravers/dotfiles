@@ -9,7 +9,7 @@ in
 {
   imports = [
     inputs.disko.nixosModules.disko
-    ../modules/desktop.nix
+    ../modules/desktop-nixos.nix
     ../modules/vmware-fusion.nix
   ];
 
