@@ -231,7 +231,7 @@ let
 
       cd "$path" || fail "cd $path"
 
-      # Branch naming mirrors wt's autoName: Apple's on-device model
+      # Branch naming: Apple's on-device model
       # (fm), --greedy for a deterministic answer, then slugify the first
       # usable line, capped at 50 chars and fewer than 6 hyphens (no
       # prose). No API key, so no credential prompts from the background.

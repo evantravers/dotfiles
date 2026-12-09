@@ -57,7 +57,7 @@
           pkgs = nixpkgs.legacyPackages.${system}.extend overlaySet.local-packages;
         in
         {
-          inherit (pkgs) jjc wt;
+          inherit (pkgs) jjc;
         }
       );
 

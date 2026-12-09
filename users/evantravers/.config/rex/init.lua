@@ -1,6 +1,7 @@
 local terminal = "com.superlogical.terminal"
 
 -- The rex server's PATH is only /usr/bin:/bin, so use full paths.
+local home = os.getenv("HOME")
 local bin = "/etc/profiles/per-user/" .. os.getenv("USER") .. "/bin/"
 
 -- The focused pane's working directory, if rex can read it
@@ -9,38 +10,14 @@ local function cwd_of(block_id)
   return info and ((info.foreground and info.foreground.cwd) or (info.child and info.child.cwd))
 end
 
--- ------------------------------------------------------------------ wt ---
--- wt (rex.nix) does the repo work; these actions ask the questions in the
--- command palette with rex.ui.
---
--- wt runs in a fish login shell: rex runs commands with its own bare
--- environment, which misses home.sessionVariables and the PATH that
--- finds fm (wt's branch naming) and the agent.
-local function wt_argv(args)
-  local argv = { bin .. "fish", "-l", "-c", "exec $argv", "wt" }
-  for _, a in ipairs(args) do argv[#argv + 1] = a end
-  return argv
-end
-
--- Runs wt and decodes the JSON it prints, or returns nil and why not
-local function wt_json(args)
-  local r, err = rex.exec(wt_argv(args), { timeout = 10 })
-  if not r then return nil, err end
-  if not r.ok then return nil, (r.stderr:gsub("%s+$", "")) end
-  return rex.json.decode(r.stdout)
-end
-
--- Starts wt detached: it outlives the action, past the action's 30
--- second limit, and reports back with a notification
-local function wt_start(args, opts)
-  opts = opts or {}
-  opts.detach, opts.stdout, opts.stderr = true, false, false
-  local h, err = rex.exec.start(wt_argv(args), opts)
-  if not h then error("wt: " .. err, 0) end
-end
-
 local function notify(msg)
-  rex.exec.start(wt_argv{ "__notify", msg }, { detach = true, stdout = false, stderr = false })
+  rex.exec.start({
+    "/usr/bin/osascript",
+    "-e", "on run argv",
+    "-e", 'display notification (item 1 of argv) with title "workmux"',
+    "-e", "end run",
+    msg,
+  }, { detach = true, stdout = false, stderr = false })
 end
 
 -- answer passes a rex.ui result through. A prompt that ended without an
@@ -52,31 +29,134 @@ local function answer(value, why)
   return value
 end
 
+-- ------------------------------------------------------------- workmux ---
+-- workmux does the repo and session work; these actions ask the
+-- questions in the command palette with rex.ui.
+--
+-- workmux runs in a fish login shell: rex runs commands with its own
+-- bare environment, which misses home.sessionVariables and the PATH that
+-- finds rex, jj, devenv and the agent. The server's environment already
+-- has REX_SERVER; REX_BLOCK tells workmux which session it was called
+-- from, and picks its rex backend.
+local function wm_env(ctx)
+  return {
+    REX_BLOCK = ctx.block_id,
+    REX_SESSION = ctx.session_id,
+    WORKMUX_BACKEND = "rex",
+  }
+end
+
+-- Runs workmux in dir and decodes the JSON it prints, or returns nil and
+-- why not
+local function wm_json(ctx, dir, args)
+  local argv = { bin .. "fish", "-l", "-c", "exec $argv", "workmux" }
+  for _, a in ipairs(args) do argv[#argv + 1] = a end
+  local r, err = rex.exec(argv, { cwd = dir, env = wm_env(ctx), timeout = 10 })
+  if not r then return nil, err end
+  if not r.ok then return nil, (r.stderr:gsub("%s+$", "")) end
+  return rex.json.decode(r.stdout)
+end
+
+-- Starts workmux detached: it outlives the action, past the action's 30
+-- second limit (agent branch naming and hooks take a while). Shows `ok`
+-- as a notification when it succeeds (nothing when `ok` is ""), and
+-- workmux's error when not. The full output of the last run is in
+-- ~/.local/state/rex-workmux.log.
+local wm_background = [[
+set -l ok $argv[1]
+set -e argv[1]
+set -l out (workmux $argv 2>&1)
+set -l code $status
+set -l msg $ok
+printf '%s\n' "workmux $argv" $out > ~/.local/state/rex-workmux.log
+if test $code -ne 0
+    set msg (string match -r '(?i)^error: .*' -- $out)[1]
+    test -n "$msg"; or set msg "workmux $argv[1] failed"
+end
+test -n "$msg"; or exit 0
+/usr/bin/osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title "workmux"' -e 'end run' "$msg"
+]]
+
+local function wm_start(ctx, dir, ok, args)
+  local argv = { bin .. "fish", "-l", "-c", wm_background, ok }
+  for _, a in ipairs(args) do argv[#argv + 1] = a end
+  local h, err = rex.exec.start(argv, {
+    cwd = dir, env = wm_env(ctx), detach = true, stdout = false, stderr = false,
+  })
+  if not h then error("workmux: " .. err, 0) end
+end
+
+-- The checkouts under ~/src/<forge>/<user>/<repo>, named user/repo
+local function projects()
+  local r = rex.exec({
+    "/usr/bin/find", home .. "/src", "-mindepth", "4", "-maxdepth", "4",
+    "(", "-name", ".git", "-o", "-name", ".jj", ")",
+  }, { timeout = 10 })
+  if not r then return {} end
+  local list, seen = {}, {}
+  for line in r.stdout:gmatch("[^\n]+") do
+    local path = line:match("^(.*)/%.[gj][ij]t?$")
+    if path and not seen[path] then
+      seen[path] = true
+      local user, repo = path:match("([^/]+)/([^/]+)$")
+      list[#list + 1] = { path = path, name = user .. "/" .. repo }
+    end
+  end
+  table.sort(list, function(a, b) return a.name < b.name end)
+  return list
+end
+
+-- The project dir is in, from `workmux list`: its main checkout, a
+-- user/repo name, its other worktrees, and the one dir is in, if any
+local function project_of(ctx, dir)
+  local entries, err = wm_json(ctx, dir, { "list", "--json" })
+  if not entries then return nil, err end
+  local here = { worktrees = {} }
+  for _, e in ipairs(entries) do
+    if e.is_main then
+      here.root = e.path
+    else
+      here.worktrees[#here.worktrees + 1] = e
+      if dir == e.path or dir:sub(1, #e.path + 1) == e.path .. "/" then
+        here.current = e.handle
+      end
+    end
+  end
+  if not here.root then return nil, dir .. " has no main checkout" end
+  local user, repo = here.root:match("([^/]+)/([^/]+)$")
+  here.name = user .. "/" .. repo
+  return here
+end
+
+local function slugify(s)
+  return (s:lower():gsub("[^a-z0-9]+", "-"):gsub("^-+", ""):gsub("-+$", ""):sub(1, 50):gsub("-+$", ""))
+end
+
 -- New Agent: pick a project (the focused pane's first), describe a task,
--- and wt launches a worktree with an agent working on it in a new
--- session. With no task, asks for a worktree title instead.
+-- and workmux adds a worktree with an agent working on it in a new
+-- session, named from the task. With no task, asks for a worktree title
+-- instead.
 rex.action{
   name     = "agent",
   title    = "New Agent…",
-  keywords = "wt worktree workspace agent task",
+  keywords = "workmux worktree workspace agent task",
   run      = function(ctx)
     local cwd = cwd_of(ctx.block_id)
-    local here = cwd and wt_json{ "__info", cwd }
-    local projects, err = wt_json{ "__projects" }
+    local here = cwd and project_of(ctx, cwd)
 
     local items = {}
     if here then
       items[1] = { id = here.root, title = "Current project: " .. here.name,
                    subtitle = here.root, icon = "star" }
     end
-    for _, p in ipairs(projects or {}) do
+    for _, p in ipairs(projects()) do
       if #items >= 2000 then break end
       if not (here and p.path == here.root) then
         items[#items + 1] = { id = p.path, title = p.name, subtitle = p.path, icon = "folder" }
       end
     end
     if #items == 0 then
-      notify("no projects: " .. tostring(err))
+      notify("no projects under ~/src")
       return
     end
 
@@ -95,36 +175,37 @@ rex.action{
     })
     if prompt == nil then return end
 
-    local title = ""
-    if not prompt:match("%S") then
-      title = answer(rex.ui.input{
-        title       = "Worktree title",
-        placeholder = "Fix login bug",
-        confirm     = "Create worktree",
-      })
-      if title == nil or not title:match("%S") then return end
+    if prompt:match("%S") then
+      wm_start(ctx, dir, "agent started", { "add", "--session", "-b", "-A", "-p", prompt })
+      return
     end
 
-    wt_start{ "__create", dir, title, prompt }
+    local title = answer(rex.ui.input{
+      title       = "Worktree title",
+      placeholder = "Fix login bug",
+      confirm     = "Create worktree",
+    })
+    local name = title and slugify(title)
+    if name == nil or name == "" then return end
+    wm_start(ctx, dir, "created '" .. name .. "'", { "add", "--session", "-b", name })
   end,
 }
 
-rex.bind("cmd+shift+a", "agent")
-
 -- Remove Worktree: pick one of the focused project's worktrees (the one
--- the pane is in, first), confirm, and wt removes it and closes its
--- session.
+-- the pane is in, first), confirm, and workmux removes it and closes its
+-- session. The branch (or jj bookmark) stays, and workmux refuses a
+-- worktree with uncommitted changes.
 rex.action{
   name     = "agent_remove",
   title    = "Remove Worktree…",
-  keywords = "wt rm worktree workspace agent remove delete",
+  keywords = "workmux rm worktree workspace agent remove delete",
   run      = function(ctx)
     local cwd = cwd_of(ctx.block_id)
     if not cwd then
       notify("rm: can't read the focused pane's directory")
       return
     end
-    local here, err = wt_json{ "__info", cwd }
+    local here, err = project_of(ctx, cwd)
     if not here then
       notify("rm: " .. tostring(err))
       return
@@ -135,10 +216,14 @@ rex.action{
     end
 
     local items = {}
-    for _, name in ipairs(here.worktrees) do
-      local item = { id = name, title = name, icon = "branch" }
-      if name == here.current then
-        item.detail = "this pane"
+    for _, w in ipairs(here.worktrees) do
+      local item = { id = w.handle, title = w.handle, icon = "branch",
+                     subtitle = w.branch ~= w.handle and w.branch or nil }
+      local notes = {}
+      if w.handle == here.current then notes[#notes + 1] = "this pane" end
+      if w.has_uncommitted_changes then notes[#notes + 1] = "uncommitted changes" end
+      if #notes > 0 then item.detail = table.concat(notes, ", ") end
+      if w.handle == here.current then
         table.insert(items, 1, item)
       else
         items[#items + 1] = item
@@ -153,7 +238,7 @@ rex.action{
     if name == nil then return end
 
     local sure = answer(rex.ui.pick{
-      title = "Remove worktree '" .. name .. "' and close its rex session?",
+      title = "Remove worktree '" .. name .. "' and close its session? Its branch stays.",
       items = {
         { id = "yes", title = "Remove " .. name },
         { id = "no",  title = "Keep it" },
@@ -161,12 +246,13 @@ rex.action{
     })
     if sure ~= "yes" then return end
 
-    wt_start({ "rm", "-y", "--notify", name }, { cwd = here.root })
+    wm_start(ctx, here.root, "removed '" .. name .. "'", { "remove", "-k", name })
   end,
 }
 
--- Open Project: open rex sessions, then wt's projects. Picking a
--- project with no session opens one (a fish shell in its directory).
+-- Open Project: open rex sessions, then the projects under ~/src.
+-- Picking a project with no session opens one (a fish shell in its
+-- directory).
 local function session_labeled(label)
   local list, err = rex.call("session.list")
   if err ~= nil then error(err, 0) end
@@ -197,11 +283,11 @@ end
 rex.action{
   name     = "sesh",
   title    = "Open Project",
-  keywords = "wt sesh session project switch",
+  keywords = "workmux sesh session project switch",
   run      = function(ctx)
     local list, err = rex.call("session.list")
     if err ~= nil then error(err, 0) end
-    local projects = wt_json{ "__projects" } or {}
+    local all = projects()
 
     -- A project whose session is open is listed once, as the session
     local items, open = {}, {}
@@ -210,9 +296,9 @@ rex.action{
       items[#items + 1] = { id = "session:" .. s.session_id, title = s.label, icon = "terminal",
                             detail = s.session_id == ctx.session_id and "current" or nil }
     end
-    for _, p in ipairs(projects) do
+    for _, p in ipairs(all) do
       if #items >= 2000 then break end
-      if not open[p.label] then
+      if not open[p.name] then
         items[#items + 1] = { id = "dir:" .. p.path, title = p.name, subtitle = p.path, icon = "folder" }
       end
     end
@@ -230,12 +316,59 @@ rex.action{
       return
     end
     local dir = pick:match("^dir:(.*)")
-    for _, p in ipairs(projects) do
-      if p.path == dir then return open_session(p.label, dir) end
+    for _, p in ipairs(all) do
+      if p.path == dir then return open_session(p.name, dir) end
     end
   end,
 }
 rex.bind("cmd+alt+p", "sesh")
+
+-- Dashboard: workmux's agent dashboard in a floating pane over the
+-- current window, like the tmux popup. It closes when the dashboard
+-- quits.
+rex.action{
+  name     = "agent_dashboard",
+  title    = "Agent Dashboard",
+  keywords = "workmux agent dashboard status",
+  run      = function(ctx)
+    local _, err = rex.session.new_layer{
+      bounds = { 0.1, 0.1, 0.8, 0.8 },
+      focus  = true,
+      layout = rex.layout.block{
+        flavor  = terminal .. ".shell",
+        options = { command = { "workmux", "dashboard" }, shell = bin .. "fish" },
+      },
+    }
+    if err ~= nil then error(err, 0) end
+  end,
+}
+
+-- Quick workmux commands: no notification unless they fail
+local function wm_quick(name, title, args)
+  rex.action{
+    name     = name,
+    title    = title,
+    keywords = "workmux agent sidebar",
+    run      = function(ctx) wm_start(ctx, nil, "", args) end,
+  }
+end
+wm_quick("agent_sidebar", "Toggle Agent Sidebar", { "sidebar" })
+wm_quick("agent_next", "Next Agent", { "sidebar", "next" })
+wm_quick("agent_prev", "Previous Agent", { "sidebar", "prev" })
+wm_quick("agent_last_done", "Last Finished Agent", { "last-done" })
+
+-- workmux mode: cmd+shift+a, then one key. The same keys as the tmux
+-- workmux table (workmux.nix), plus x to remove a worktree. The mode
+-- ends after one key; Escape leaves it without doing anything.
+rex.mode("workmux", { exclusive = true })
+rex.bind("cmd+shift+a", "client.mode.enter", { name = "workmux", once = true })
+rex.bind("workmux/a", "agent")
+rex.bind("workmux/s", "agent_sidebar")
+rex.bind("workmux/d", "agent_dashboard")
+rex.bind("workmux/n", "agent_next")
+rex.bind("workmux/p", "agent_prev")
+rex.bind("workmux/l", "agent_last_done")
+rex.bind("workmux/x", "agent_remove")
 
 -- Vim-style hjkl mirrors of the default arrow bindings: cmd+alt focuses,
 -- cmd+shift splits, cmd+alt+shift moves. (Not ctrl: ctrl+h is backspace

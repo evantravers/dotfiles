@@ -105,7 +105,7 @@
     # Multiplexer
     tmux.enable = true;
 
-    # Trying rex as a tmux replacement; wt launches agent worktrees in it
+    # Trying rex as a tmux replacement; workmux launches agent worktrees in it
     rex.enable = true;
 
     workmux = {

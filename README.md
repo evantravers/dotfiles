@@ -53,7 +53,7 @@ OR
 ## Development
 
 - `nix fmt` formats every Nix file (same settings as `jj fix`)
-- `nix build .#wt` / `nix build .#jjc` build the packages in `pkgs/` on their own
+- `nix build .#jjc` builds the package in `pkgs/` on its own
 
 ## References
 - Mainly copying mitchellm's incredible work, especially mksystem.nix

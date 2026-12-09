@@ -31,44 +31,18 @@ let
       }
     else
       rexPackage;
-
-  # wt — worktree + agent launcher for rex; see pkgs/wt/main.go. init.lua's
-  # New Agent…, Remove Worktree… and Switch Session… actions ask in the
-  # command palette (rex.ui) and run wt for the repo work.
-  wt = pkgs.wt.overrideAttrs (old: {
-    nativeBuildInputs = old.nativeBuildInputs or [ ] ++ [ pkgs.makeWrapper ];
-    postInstall = ''
-      # Panes run wt __agent through WT_SELF, so they get this PATH too.
-      # rex defaults panes to the macOS account shell (zsh); wt makes
-      # this fish the panes' shell (overridable via WT_SHELL).
-      wrapProgram $out/bin/wt \
-        --set-default WT_SELF $out/bin/wt \
-        --prefix PATH : ${
-          lib.makeBinPath (
-            with pkgs;
-            [
-              rex-cli
-              git
-              jujutsu
-              devenv
-              llm-agents.pi
-              config.programs.fish.package
-            ]
-          )
-        }
-    '';
-  });
 in
 {
   imports = [ inputs.rex.homeManagerModules.default ];
 
   config = lib.mkIf config.programs.rex.enable {
+    # init.lua's New Agent…, Remove Worktree… and Open Project actions
+    # ask in the command palette (rex.ui) and run workmux (workmux.nix)
+    # for the repo work.
     programs.rex = {
       package = rex-cli;
       # rex reads this on `rex config reload`; it doesn't watch the file
       config = ./.config/rex/init.lua;
     };
-
-    home.packages = [ wt ];
   };
 }
