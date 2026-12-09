@@ -10,6 +10,10 @@
 
     programs.tmux = {
       escapeTime = 10;
+      focusEvents = true;
+      historyLimit = 50000;
+      # Also sets status-keys; .tmux.conf sets that back to emacs.
+      keyMode = "vi";
       prefix = "C-space";
       sensibleOnTop = false;
       shell = "${pkgs.fish}/bin/fish";
