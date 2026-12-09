@@ -55,8 +55,13 @@ let
 
       from=$(jq -r '.from // empty' <<<"$entry")
       if [ -z "$from" ]; then
-        # In-tree devenv.nix is checked out in the worktree; just grant trust
-        devenv allow
+        if [ -e devenv.nix ] || [ -e devenv.yaml ]; then
+          # Committed devenv.nix is checked out in the worktree; just grant trust
+          devenv allow
+        else
+          # Untracked devenv.nix stays in the main checkout: bind to it
+          devenv allow --from "path:$root"
+        fi
         exit 0
       fi
       case "$from" in
@@ -158,7 +163,7 @@ let
   # `open` has no --no-pane-cmds, and workmux injects the configured
   # agent into any command-less pane — so every pane gets a harmless
   # no-op command. The agent itself is delivered by wmx-launch (via
-  # wmx-agent) once the shell reaches a prompt: workmux send-keys's pane
+  # devenvProfiles) once the shell reaches a prompt: workmux send-keys's pane
   # commands before fish is initialized and they get flushed.
   wmxOpenConfig = yaml'.generate "wmx-open-config" {
     panes = [
@@ -391,79 +396,53 @@ let
         sleep 2
       done
 
+      # "<agent>-devenv" means the agent runs in the project's devenv,
+      # like workmux's profiles of that name (devenvProfiles)
+      case "$agent_name" in
+        *-devenv) agent_name=''${agent_name%-devenv}; run="devenv shell -- $agent_name" ;;
+        *)        run=$agent_name ;;
+      esac
       if [ -n "$has_prompt" ]; then
         case "$agent_name" in
           # Match workmux's per-agent prompt-passing conventions
-          claude) launch="wmx-agent claude -- \"\$(cat .workmux/PROMPT-$branch.md)\"" ;;
-          *)      launch="wmx-agent $agent_name \"\$(cat .workmux/PROMPT-$branch.md)\"" ;;
+          claude) launch="$run -- \"\$(cat .workmux/PROMPT-$branch.md)\"" ;;
+          *)      launch="$run \"\$(cat .workmux/PROMPT-$branch.md)\"" ;;
         esac
       else
-        launch="wmx-agent $agent_name"
+        launch=$run
       fi
       tmux send-keys -t "$pane" "$launch" Enter
     '';
   };
 
-  # Run a command (an agent) inside the project's devenv environment.
-  # Rather than activating devenv in the worktree itself (gitignored
-  # devenv.nix files are missing there, and a fresh worktree can trigger
-  # a multi-minute env build), resolve the project's devenv binding —
-  # the same one the fish hook uses — and run the command with
-  # `devenv shell --from <source>`. The main checkout's env is already
-  # built and trusted, so this is warm (~seconds), and the command still
-  # runs with the worktree as its cwd.
-  wmx-agent = pkgs.writeShellApplication {
-    name = "wmx-agent";
-    runtimeInputs = with pkgs; [
-      devenv
-      jq
-      git
-      coreutils
-    ];
-    text = ''
-      set -euo pipefail
-
-      allowed="''${XDG_DATA_HOME:-$HOME/.local/share}/devenv/allowed"
-
-      # Main checkout for this worktree (git-common-dir is <main>/.git)
-      common=$(git rev-parse --git-common-dir 2>/dev/null || true)
-      [ -n "$common" ] || exec "$@"
-      main=$(cd "$common/.." && pwd)
-
-      # Binding lookup: the worktree itself first (workmux-devenv-rebind
-      # copies bindings into new worktrees), then the main checkout
-      entry=""
-      if [ -f "$allowed" ]; then
-        for p in "$PWD" "$main"; do
-          entry=$(jq -c --arg p "$p" 'select(.path == $p)' "$allowed" | tail -n1)
-          [ -n "$entry" ] && break
-        done
-      fi
-
-      if [ -n "$entry" ]; then
-        from=$(jq -r '.from // empty' <<<"$entry")
-        case "$from" in
-          "")  from="path:$main" ;;                        # plain in-tree trust
-          *:*) ;;                                          # flake ref or path:/abs
-          /*)  from="path:$from" ;;                        # absolute path
-          *)   from="path:$(cd "$main/$from" && pwd)" ;;   # relative to main checkout
-        esac
-        args=(--from "$from")
-        while IFS= read -r profile; do
-          args+=(--profile "$profile")
-        done < <(jq -r '.profiles[]? // empty' <<<"$entry")
-        exec devenv shell "''${args[@]}" -- "$@"
-      fi
-
-      # No binding, but the project has an in-tree devenv: reuse the main
-      # checkout's (already built, already trusted) environment
-      if [ -f "$main/devenv.nix" ] || [ -f "$main/devenv.yaml" ]; then
-        exec devenv shell --from "path:$main" -- "$@"
-      fi
-
-      exec "$@"
-    '';
-  };
+  # Agents that can run inside a project's devenv. Each gets a workmux
+  # profile "<agent>-devenv" that a project opts into with
+  # `agent: <agent>-devenv` in its .workmux.yaml. workmux starts the agent
+  # before the pane's shell hook loads devenv, so the profile loads it
+  # itself: plain `devenv shell` follows the folder's binding (in-tree or
+  # `devenv allow --from`), which workmux-devenv-rebind copies into each
+  # new worktree.
+  devenvAgents = [
+    "pi"
+    "claude"
+    "agy"
+  ];
+  devenvProfiles = lib.listToAttrs (
+    map (type: {
+      name = "${type}-devenv";
+      value = {
+        # `type` keeps workmux's prompt handling for the real agent;
+        # the prompt is appended after args
+        inherit type;
+        command = "devenv";
+        args = [
+          "shell"
+          "--"
+          type
+        ];
+      };
+    }) devenvAgents
+  );
 
   # Drop the worktree's devenv binding when the worktree is removed.
   unbind = pkgs.writeShellApplication {
@@ -589,12 +568,14 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    # Profiles for projects that run their agent in devenv
+    programs.workmux.settings.agents = devenvProfiles;
+
     home.packages = [
       cfg.package
       rebind
       unbind
       wmx
-      wmx-agent
     ];
 
     xdg.configFile."workmux/config.yaml" = lib.mkIf (cfg.settings != { }) {
