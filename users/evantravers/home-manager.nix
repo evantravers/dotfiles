@@ -116,11 +116,13 @@
         merge_strategy = "rebase";
         base_branch = "auto";
         agent = "pi";
-        # Always name branches with pi: it needs no project-specific env
-        # (unlike claude, which needs e.g. CLAUDE_CONFIG_DIR from the
-        # target project's devenv — unavailable at naming time)
+        # Name branches with Apple's on-device model (fm), like wmx does:
+        # fast, no API key, and no project-specific env (unlike claude,
+        # which needs e.g. CLAUDE_CONFIG_DIR from the target project's
+        # devenv — unavailable at naming time). workmux adds the prompt
+        # as the last argument.
         auto_name = {
-          command = "pi -p";
+          command = "/usr/bin/fm respond --no-stream --greedy";
         };
         post_create = [ "workmux-devenv-rebind" ];
         pre_remove = [ "workmux-devenv-unbind" ];
