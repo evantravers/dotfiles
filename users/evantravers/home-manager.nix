@@ -45,7 +45,6 @@
       gh
       lua-language-server
       markdown-oxide
-      nil
       nixd
       nixfmt
       rainfrog
