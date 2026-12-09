@@ -7,6 +7,7 @@
 
 let
   cfg = config.programs.hunk;
+  skill = "${pkgs.llm-agents.hunk}/skills/hunk-review";
 in
 {
   options.programs.hunk = {
@@ -17,10 +18,7 @@ in
     home.packages = [ pkgs.llm-agents.hunk ];
 
     # link skills
-    home.file =
-      lib.genAttrs [ ".claude/skills/hunk-review" ".config/pi/agent/skills/hunk-review" ]
-        (_: {
-          source = "${pkgs.llm-agents.hunk}/skills/hunk-review";
-        });
+    home.file.".claude/skills/hunk-review".source = skill;
+    programs.pi.skills.hunk-review = skill;
   };
 }
