@@ -116,7 +116,7 @@
         merge_strategy = "rebase";
         base_branch = "auto";
         agent = "pi";
-        # Name branches with Apple's on-device model (fm), like wmx does:
+        # Name branches with Apple's on-device model (fm):
         # fast, no API key, and no project-specific env (unlike claude,
         # which needs e.g. CLAUDE_CONFIG_DIR from the target project's
         # devenv — unavailable at naming time). workmux adds the prompt
@@ -124,6 +124,13 @@
         auto_name = {
           command = "/usr/bin/fm respond --no-stream --greedy";
         };
+        # One pane, the agent: a second plain shell isn't needed
+        panes = [
+          {
+            command = "<agent>";
+            focus = true;
+          }
+        ];
         post_create = [ "workmux-devenv-rebind" ];
         pre_remove = [ "workmux-devenv-unbind" ];
       };
