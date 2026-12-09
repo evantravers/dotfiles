@@ -35,29 +35,6 @@ in
       default = 999;
       description = "Number of layers to offload to the GPU (-ngl).";
     };
-
-    models = lib.mkOption {
-      type = lib.types.listOf (
-        lib.types.submodule {
-          options = {
-            name = lib.mkOption {
-              type = lib.types.str;
-              description = "Short identifier for this model (e.g. gemma, qwen).";
-            };
-            label = lib.mkOption {
-              type = lib.types.str;
-              description = "Human-readable label used in status messages and UIs.";
-            };
-            file = lib.mkOption {
-              type = lib.types.str;
-              description = "GGUF filename for this model (as discovered under modelsDir).";
-            };
-          };
-        }
-      );
-      default = [ ];
-      description = "Local GGUF models served by the router. The router discovers and downloads the files itself; this catalog supplies labels and filenames to consumers like the editor adapters.";
-    };
   };
 
   config = lib.mkIf cfg.enable (

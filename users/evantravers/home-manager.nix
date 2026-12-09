@@ -157,21 +157,7 @@
     helix.enable = false;
 
     # AI
-    llama-cpp = {
-      enable = true;
-      models = [
-        {
-          name = "gemma";
-          label = "Gemma 4 26B-A4B";
-          file = "gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf";
-        }
-        {
-          name = "qwen";
-          label = "Qwen 3.6 35B-A3B";
-          file = "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf";
-        }
-      ];
-    };
+    llama-cpp.enable = true;
 
     pi.enable = true;
 
