@@ -61,6 +61,14 @@
     # Shell
     fish = {
       enable = true;
+      # The macOS login shell stays zsh as a fallback if nix breaks, so
+      # $SHELL is /bin/zsh. Tools that start "your shell" from $SHELL
+      # (workmux's new panes) should get fish. Not interactive-only: the
+      # Rex workmux actions run `fish -l -c`.
+      shellInit = ''
+        # The profile path, not the store path, so it survives upgrades and GC
+        set -gx SHELL (command -s fish; or status fish-path)
+      '';
       interactiveShellInit = ''
         set fish_greeting # N/A
         devenv hook fish | source
