@@ -19,6 +19,5 @@
     isNormalUser = true;
     home = "/home/evantravers";
     # extraGroups = [ "docker" "lxd" "wheel" ];
-    shell = pkgs.fish;
   };
 }

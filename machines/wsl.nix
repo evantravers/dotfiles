@@ -28,7 +28,7 @@
       _1password_agent_wsl = {
         description = "Creates socat npiperelay with windows-based 1Password";
         body = ''
-          set -gx SSH_AUTH_SOCK $HOME/.1password/agent.sock
+          # SSH_AUTH_SOCK is set in shellInit above
           # need `ps -ww` to get non-truncated command for matching
           # use square brackets to generate a regex match for the process we want but that doesn't match the grep command running it!
           set ALREADY_RUNNING (

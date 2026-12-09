@@ -6,11 +6,8 @@
   # Auto upgrade nix package and the daemon service.
   nix.enable = false;
 
-  # Create /etc/zshrc that loads the nix-darwin environment.
-  programs = {
-    gnupg.agent.enable = true;
-    zsh.enable = true; # default shell on catalina
-  };
+  # zsh and fish are enabled in users/evantravers/darwin.nix
+  programs.gnupg.agent.enable = true;
 
   # Used for backwards compatibility, please read the changelog before changing.
   # $ darwin-rebuild changelog
