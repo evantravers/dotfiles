@@ -3,7 +3,7 @@
 ;; which repoints the active layout back to macbook.kbd and restarts the
 ;; kanata daemon (via kanata-switch, which the root LaunchDaemon can run).
 ;;
-;; Switch to this layout with `kanata-switch` (pick disabled.kbd);
+;; Switch to this layout with `kanata-switch` (pick disable-onboard.kbd);
 ;; press ESC to get back to macbook.kbd.
 
 (defcfg

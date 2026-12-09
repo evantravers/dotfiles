@@ -1,11 +1,8 @@
 # NixOS-WSL specific options are documented on the NixOS-WSL repository:
 # https://github.com/nix-community/NixOS-WSL
 
+# lib/mksystem.nix imports the NixOS-WSL module for this machine.
 { pkgs, ... }: {
-  imports = [
-    # include NixOS-WSL modules
-  ];
-
   environment = {
     systemPackages = with pkgs; [
       socat
@@ -25,7 +22,6 @@
     interactiveShellInit =
       # run 1password agent bridge
       ''
-        # .config/.agent-bridge.sh
         _1password_agent_wsl
       '';
     functions = {

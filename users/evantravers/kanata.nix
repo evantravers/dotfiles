@@ -131,13 +131,13 @@ let
     set -euo pipefail
 
     # Absolute paths baked in at build time: this script is also invoked by
-    # the root LaunchDaemon (via disabled.kbd's ESC binding), where HOME is
+    # the root LaunchDaemon (via disable-onboard.kbd's ESC binding), where HOME is
     # not set at all, so $HOME can't be relied on here.
     CONFIG_DIR="${home}/.config/kanata"
     ACTIVE_LINK="${home}/.local/state/kanata/active.kbd"
 
-    # optional non-interactive use: `kanata-switch macbook.kbd`
-    # (also used by the ESC binding in disabled.kbd to restore the layout)
+    # optional non-interactive use: `kanata-switch hrm-macbook.kbd`
+    # (also used by the ESC binding in disable-onboard.kbd to restore the layout)
     if [ $# -ge 1 ]; then
       choice="$1"
       if [ ! -e "$CONFIG_DIR/$choice" ]; then
