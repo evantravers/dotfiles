@@ -86,6 +86,40 @@ local function wm_start(ctx, dir, ok, args)
   if not h then error("workmux: " .. err, 0) end
 end
 
+-- Runs `workmux add -e` in a floating pane over the current window, so
+-- the prompt is written in $EDITOR. workmux names the branch from the
+-- prompt and starts the agent in a new session once the editor closes.
+-- The pane closes when workmux succeeds, and waits for Enter if it fails,
+-- so the error stays readable.
+--
+-- The pane focuses itself first: new_layer's focus loses to the client,
+-- which puts focus back on the old pane when the palette closes. The
+-- short wait lets the palette close before this runs.
+local wm_editor_script = [[
+sleep 0.2
+rex focus $REX_BLOCK >/dev/null 2>&1
+workmux add --session -b -A -e
+or read -P "workmux failed. Press Enter to close. "
+]]
+
+local function wm_editor(ctx, dir)
+  local _, err = rex.session.new_layer{
+    bounds = { 0.1, 0.1, 0.8, 0.8 },
+    focus  = true,
+    layout = rex.layout.block{
+      flavor  = terminal .. ".shell",
+      options = {
+        cwd     = dir,
+        -- Rex sets this pane's own REX_BLOCK and REX_SESSION
+        env     = { WORKMUX_BACKEND = "rex" },
+        shell   = "none",
+        command = { bin .. "fish", "-l", "-c", wm_editor_script },
+      },
+    },
+  }
+  if err ~= nil then error(err, 0) end
+end
+
 -- The checkouts under ~/src/<forge>/<user>/<repo>, named user/repo
 local function projects()
   local r = rex.exec({
@@ -168,13 +202,26 @@ rex.action{
     })
     if dir == nil then return end
 
-    local prompt = answer(rex.ui.input{
+    -- Type a task and press Enter to pass it straight through, or choose
+    -- a row: the first opens $EDITOR for a longer prompt.
+    local choice = answer(rex.ui.pick{
       title       = "Task for the agent",
-      placeholder = "Describe the task…  (empty for a plain worktree)",
+      placeholder = "Describe the task, or choose an option",
       confirm     = "Start agent",
+      allow_other = true,
+      items       = {
+        { id = "editor", title = "Write the task in $EDITOR", icon = "code" },
+        { id = "plain",  title = "Plain worktree, no agent",  icon = "branch" },
+      },
     })
-    if prompt == nil then return end
+    if choice == nil then return end
 
+    if choice == "editor" then
+      wm_editor(ctx, dir)
+      return
+    end
+
+    local prompt = type(choice) == "table" and choice.text or ""
     if prompt:match("%S") then
       wm_start(ctx, dir, "agent started", { "add", "--session", "-b", "-A", "-p", prompt })
       return
