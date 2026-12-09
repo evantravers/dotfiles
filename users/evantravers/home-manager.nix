@@ -139,8 +139,6 @@
             focus = true;
           }
         ];
-        post_create = [ "workmux-devenv-rebind" ];
-        pre_remove = [ "workmux-devenv-unbind" ];
       };
     };
 

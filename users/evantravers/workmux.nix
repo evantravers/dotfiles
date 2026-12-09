@@ -34,58 +34,12 @@ let
     ]
   );
 
-  # Replicate a devenv 2.2+ out-of-tree binding (`devenv allow --from ...`)
-  # from the main checkout into a new worktree. Bindings live in
-  # ~/.local/share/devenv/allowed keyed by absolute project path, so a
-  # worktree (a different path) has no environment without this.
-  rebind = pkgs.writeShellApplication {
-    name = "workmux-devenv-rebind";
-    runtimeInputs = [ pkgs.jq ];
-    text = ''
-      allowed="''${XDG_DATA_HOME:-$HOME/.local/share}/devenv/allowed"
-      root="''${WM_PROJECT_ROOT:?}"
-
-      [ -f "$allowed" ] || exit 0
-      command -v devenv >/dev/null || exit 0
-
-      # Latest entry for the main checkout wins, whether it's a plain
-      # auto-activation trust or an out-of-tree (--from) binding
-      entry=$(jq -c --arg root "$root" 'select(.path == $root)' "$allowed" | tail -n1)
-      [ -n "$entry" ] || exit 0
-
-      from=$(jq -r '.from // empty' <<<"$entry")
-      if [ -z "$from" ]; then
-        if [ -e devenv.nix ] || [ -e devenv.yaml ]; then
-          # Committed devenv.nix is checked out in the worktree; just grant trust
-          devenv allow
-        else
-          # Untracked devenv.nix stays in the main checkout: bind to it
-          devenv allow --from "path:$root"
-        fi
-        exit 0
-      fi
-      case "$from" in
-        *:*) ;;                                            # flake ref or path:/abs
-        /*)  from="path:$from" ;;                          # absolute path
-        *)   from="path:$(cd "$root/$from" && pwd)" ;;     # relative to main checkout
-      esac
-
-      args=(--from "$from")
-      while IFS= read -r profile; do
-        args+=(--profile "$profile")
-      done < <(jq -r '.profiles[]? // empty' <<<"$entry")
-
-      devenv allow "''${args[@]}"
-    '';
-  };
-
   # Agents that can run inside a project's devenv. Each gets a workmux
   # profile "<agent>-devenv" that a project opts into with
   # `agent: <agent>-devenv` in its .workmux.yaml. workmux starts the agent
   # before the pane's shell hook loads devenv, so the profile loads it
-  # itself: plain `devenv shell` follows the folder's binding (in-tree or
-  # `devenv allow --from`), which workmux-devenv-rebind copies into each
-  # new worktree.
+  # itself with plain `devenv shell`, which uses the worktree's checked-out
+  # devenv.nix.
   devenvAgents = [
     "pi"
     "claude"
@@ -108,21 +62,6 @@ let
     }) devenvAgents
   );
 
-  # Drop the worktree's devenv binding when the worktree is removed.
-  unbind = pkgs.writeShellApplication {
-    name = "workmux-devenv-unbind";
-    runtimeInputs = [ pkgs.jq ];
-    text = ''
-      allowed="''${XDG_DATA_HOME:-$HOME/.local/share}/devenv/allowed"
-      wt="''${WM_WORKTREE_PATH:?}"
-
-      [ -f "$allowed" ] || exit 0
-
-      tmp=$(mktemp)
-      jq -c --arg wt "$wt" 'select(.path != $wt)' "$allowed" > "$tmp"
-      mv "$tmp" "$allowed"
-    '';
-  };
 in
 {
   options.programs.workmux = {
@@ -238,11 +177,7 @@ in
     # Profiles for projects that run their agent in devenv
     programs.workmux.settings.agents = devenvProfiles;
 
-    home.packages = [
-      cfg.package
-      rebind
-      unbind
-    ];
+    home.packages = [ cfg.package ];
 
     xdg.configFile."workmux/config.yaml" = lib.mkIf (cfg.settings != { }) {
       source = yaml'.generate "workmux-config" cfg.settings;
