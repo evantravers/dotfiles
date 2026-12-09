@@ -17,7 +17,6 @@
       jj-starship
       jujutsu
       llama-cpp
-      meli
       nh
       obsidian
       rainfrog
