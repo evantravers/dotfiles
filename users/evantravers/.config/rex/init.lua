@@ -390,31 +390,13 @@ rex.action{
   end,
 }
 
--- Quick workmux commands: no notification unless they fail
-local function wm_quick(name, title, args)
-  rex.action{
-    name     = name,
-    title    = title,
-    keywords = "workmux agent sidebar",
-    run      = function(ctx) wm_start(ctx, nil, "", args) end,
-  }
-end
-wm_quick("agent_sidebar", "Toggle Agent Sidebar", { "sidebar" })
-wm_quick("agent_next", "Next Agent", { "sidebar", "next" })
-wm_quick("agent_prev", "Previous Agent", { "sidebar", "prev" })
-wm_quick("agent_last_done", "Last Finished Agent", { "last-done" })
-
 -- workmux mode: cmd+shift+a, then one key. The same keys as the tmux
 -- workmux table (workmux.nix), plus x to remove a worktree. The mode
 -- ends after one key; Escape leaves it without doing anything.
 rex.mode("workmux", { exclusive = true })
 rex.bind("cmd+shift+a", "client.mode.enter", { name = "workmux", once = true })
 rex.bind("workmux/a", "agent")
-rex.bind("workmux/s", "agent_sidebar")
 rex.bind("workmux/d", "agent_dashboard")
-rex.bind("workmux/n", "agent_next")
-rex.bind("workmux/p", "agent_prev")
-rex.bind("workmux/l", "agent_last_done")
 rex.bind("workmux/x", "agent_remove")
 
 -- Vim-style hjkl mirrors of the default arrow bindings: cmd+alt focuses,
