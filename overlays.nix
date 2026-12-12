@@ -26,34 +26,9 @@
       ;
   };
 
-  llm-agents =
-    _final: prev:
-    let
-      packages = inputs.llm-agents.packages.${prev.stdenv.hostPlatform.system};
-    in
-    {
-      llm-agents = packages // {
-        # Upstream installs the binary as `opencode2` so it can sit beside
-        # opencode v1. Only v2 is installed here, so keep the name `opencode`.
-        opencode2 = packages.opencode2.overrideAttrs (old: {
-          installPhase = ''
-            runHook preInstall
-
-            install -Dm755 bin/opencode $out/bin/opencode
-            wrapProgram $out/bin/opencode \
-              --prefix PATH : ${prev.lib.makeBinPath [ prev.ripgrep ]}
-
-            runHook postInstall
-          '';
-          postFixup = builtins.replaceStrings [ ".opencode2-wrapped" ] [ ".opencode-wrapped" ] (
-            old.postFixup or ""
-          );
-          meta = old.meta // {
-            mainProgram = "opencode";
-          };
-        });
-      };
-    };
+  llm-agents = _final: prev: {
+    llm-agents = inputs.llm-agents.packages.${prev.stdenv.hostPlatform.system};
+  };
 
   neovim-nightly = final: prev: {
     neovim-unwrapped =

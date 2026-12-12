@@ -37,7 +37,6 @@
     packages = with pkgs; [
       llm-agents.antigravity-cli
       llm-agents.claude-code
-      llm-agents.opencode2
       llm-agents.openspec
       llm-agents.agent-browser
       amber
@@ -72,9 +71,6 @@
         set fish_greeting # N/A
         devenv hook fish | source
       '';
-      shellAliases = {
-        opencode = "op run --no-masking -- opencode";
-      };
     };
 
     starship.enable = true;
