@@ -18,34 +18,18 @@
       jujutsu
       llama-cpp
       nh
+      neovim-unwrapped
       obsidian
       rainfrog
       sesh
       tmux
       vimPlugins
+      wrapNeovimUnstable
       ;
   };
 
   llm-agents = _final: prev: {
     llm-agents = inputs.llm-agents.packages.${prev.stdenv.hostPlatform.system};
-  };
-
-  neovim-nightly = final: prev: {
-    neovim-unwrapped =
-      let
-        inherit (final.unstable) lib;
-        inNixpkgs = lib.versionAtLeast final.unstable.neovim-unwrapped.version "0.13";
-      in
-      lib.warnIf inNixpkgs
-        ''
-          neovim 0.13 is now in nixpkgs-unstable; the neovim-nightly overlay and flake input can be removed (re-add neovim-unwrapped to promote-unstable).
-        ''
-        (
-          if inNixpkgs then
-            final.unstable.neovim-unwrapped
-          else
-            inputs.neovim-nightly.packages.${prev.stdenv.hostPlatform.system}.neovim
-        );
   };
 
   vim-plugin-mini-nvim-main = final: prev: {

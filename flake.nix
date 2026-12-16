@@ -28,10 +28,6 @@
     };
 
     llm-agents.url = "github:numtide/llm-agents.nix";
-    neovim-nightly = {
-      url = "github:nix-community/neovim-nightly-overlay";
-      inputs.nixpkgs.follows = "nixpkgs-unstable";
-    };
     mini-nvim = {
       url = "github:nvim-mini/mini.nvim";
       flake = false;
