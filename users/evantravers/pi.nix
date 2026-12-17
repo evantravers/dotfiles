@@ -11,6 +11,26 @@ let
   # Relative to XDG_CONFIG_HOME
   agentDir = "pi/agent";
   agentDirAbs = "${config.xdg.configHome}/${agentDir}";
+
+  # Mutable JSON configs that pi/extensions also write at runtime; static
+  # settings are merged into the live file on activation.
+  mutableJsonConfigs = {
+    piWebSearchConfig = {
+      path = "${agentDirAbs}/web-search.json";
+      settings.workflow = "summary-review";
+    };
+    piLensConfig = {
+      path = "${config.home.homeDirectory}/.pi-lens/config.json";
+      settings.languages.elixir.lsp.server = "expert";
+    };
+    piWardenConfig = {
+      path = "${agentDirAbs}/pi-warden/config.json";
+      settings = {
+        typesafeBackend = "warden-s1";
+        localModel.autoDownload = true;
+      };
+    };
+  };
 in
 {
   options.programs.pi = {
@@ -97,46 +117,20 @@ in
       ) cfg.extensions)
     ];
 
-    # Extension configs that extensions/pi also write interactively; merge on
-    # activation using the same Home Manager helper as mutableSettings.
-    home.activation = {
-      piWebSearchConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] (
+    # Merge static settings into runtime-writable JSON files on activation,
+    # using the same Home Manager helper as mutableSettings.
+    home.activation = lib.mapAttrs (
+      name: mutable:
+      lib.hm.dag.entryAfter [ "linkGeneration" ] (
         lib.hm.generators.mkImpureConfigMerger {
           inherit pkgs;
+          inherit (mutable) path;
           format = "json";
           empty = "{}";
           jqOperation = "$dynamic * $static";
-          path = "${agentDirAbs}/web-search.json";
-          staticSettings = jsonFormat.generate "pi-web-search.json" { workflow = "summary-review"; };
+          staticSettings = jsonFormat.generate name mutable.settings;
         }
-      );
-
-      piLensConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] (
-        lib.hm.generators.mkImpureConfigMerger {
-          inherit pkgs;
-          format = "json";
-          empty = "{}";
-          jqOperation = "$dynamic * $static";
-          path = "${config.home.homeDirectory}/.pi-lens/config.json";
-          staticSettings = jsonFormat.generate "pi-lens-config.json" {
-            languages.elixir.lsp.server = "expert";
-          };
-        }
-      );
-
-      piWardenConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] (
-        lib.hm.generators.mkImpureConfigMerger {
-          inherit pkgs;
-          format = "json";
-          empty = "{}";
-          jqOperation = "$dynamic * $static";
-          path = "${agentDirAbs}/pi-warden/config.json";
-          staticSettings = jsonFormat.generate "pi-warden-config.json" {
-            typesafeBackend = "warden-s1";
-            localModel.autoDownload = true;
-          };
-        }
-      );
-    };
+      )
+    ) mutableJsonConfigs;
   };
 }

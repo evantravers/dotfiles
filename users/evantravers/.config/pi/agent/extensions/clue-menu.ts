@@ -345,6 +345,7 @@ function appendUnmappedShortcuts(
 		if (!bucket) continue;
 		for (const sc of bucket.shortcuts) {
 			if (matchedShortcuts.has(sc)) continue;
+			matchedShortcuts.add(sc);
 			const nextKey = [...AUTO_KEYS].find((ch) => !usedKeys.has(ch));
 			if (!nextKey) break;
 			usedKeys.add(nextKey);
@@ -386,7 +387,7 @@ function computeOverlayWidth(title: string, hint: string | undefined, items: Res
 	};
 
 	visit(title, items);
-	return Math.max(44, Math.min(72, widest));
+	return Math.min(72, widest);
 }
 
 async function openClueMenu(
@@ -400,15 +401,19 @@ async function openClueMenu(
 	}
 
 	if (ctx.mode !== "tui") {
-		const options = items.map((item) => `[${item.key}] ${item.label} — ${item.description}`);
-		const picked = await ctx.ui.select(menu.title, options);
-		if (!picked) return;
-		const index = options.indexOf(picked);
-		const chosen = items[index];
-		if (chosen?.kind === "action") {
-			await chosen.run(ctx);
+		let current = items;
+		for (;;) {
+			const options = current.map((item) => `[${item.key}] ${item.label} — ${item.description}`);
+			const picked = await ctx.ui.select(menu.title, options);
+			if (!picked) return;
+			const chosen = current[options.indexOf(picked)];
+			if (!chosen) return;
+			if (chosen.kind === "action") {
+				await chosen.run(ctx);
+				return;
+			}
+			current = chosen.items;
 		}
-		return;
 	}
 
 	const preferredWidth = computeOverlayWidth(menu.title, menu.shortcut, items);
@@ -425,6 +430,20 @@ async function openClueMenu(
 			};
 
 			const currentFrame = () => stack[stack.length - 1]!;
+
+			const refresh = () => {
+				invalidate();
+				tui.requestRender();
+			};
+
+			const activate = (item: ResolvedMenuItem) => {
+				if (item.kind === "submenu") {
+					stack.push({ title: item.label, items: item.items, selectedIndex: 0 });
+					refresh();
+				} else {
+					done(item);
+				}
+			};
 
 			return {
 				render(width: number): string[] {
@@ -509,35 +528,26 @@ async function openClueMenu(
 
 					if (matchesKey(data, "backspace") && stack.length > 1) {
 						stack.pop();
-						invalidate();
-						tui.requestRender();
+						refresh();
 						return;
 					}
 
 					if (keybindings.matches(data, "tui.select.up") || matchesKey(data, "up")) {
-						frame.selectedIndex = (frame.selectedIndex - 1 + frame.items.length) % frame.items.length;
-						invalidate();
-						tui.requestRender();
+						frame.selectedIndex =
+							(frame.selectedIndex - 1 + frame.items.length) % frame.items.length;
+						refresh();
 						return;
 					}
 
 					if (keybindings.matches(data, "tui.select.down") || matchesKey(data, "down")) {
 						frame.selectedIndex = (frame.selectedIndex + 1) % frame.items.length;
-						invalidate();
-						tui.requestRender();
+						refresh();
 						return;
 					}
 
 					if (keybindings.matches(data, "tui.select.confirm") || matchesKey(data, "return")) {
 						const item = frame.items[frame.selectedIndex];
-						if (!item) return;
-						if (item.kind === "submenu") {
-							stack.push({ title: item.label, items: item.items, selectedIndex: 0 });
-							invalidate();
-							tui.requestRender();
-						} else {
-							done(item);
-						}
+						if (item) activate(item);
 						return;
 					}
 
@@ -545,17 +555,10 @@ async function openClueMenu(
 						decodePrintableKey(data) ??
 						(data.length === 1 && data.charCodeAt(0) >= 32 ? data : undefined);
 					if (printable !== undefined) {
-						const match =
-							frame.items.find((item) => item.key === printable) ??
-							frame.items.find((item) => item.key.toLowerCase() === printable.toLowerCase());
-						if (!match) return;
-						if (match.kind === "submenu") {
-							stack.push({ title: match.label, items: match.items, selectedIndex: 0 });
-							invalidate();
-							tui.requestRender();
-						} else {
-							done(match);
-						}
+						const match = frame.items.find(
+							(item) => item.key.toLowerCase() === printable.toLowerCase(),
+						);
+						if (match) activate(match);
 					}
 				},
 
