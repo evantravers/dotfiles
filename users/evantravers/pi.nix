@@ -46,6 +46,19 @@ in
       settings = {
         theme = "system";
         defaultThinkingLevel = "high";
+        collapseChangelog = true;
+        quietStartup = "header";
+        terminal.showTerminalProgress = true;
+        # pi ships from the llm-agents flake input, so `pi update` refreshes
+        # the lock entry; rebuild with darwin/home-manager switch afterwards.
+        selfUpdateCommand = [
+          "nix"
+          "flake"
+          "update"
+          "llm-agents"
+          "--flake"
+          "${config.home.homeDirectory}/src/github.com/evantravers/dotfiles"
+        ];
         defaultTools = [
           "+codemode"
           "+tool_search"
