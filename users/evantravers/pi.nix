@@ -53,12 +53,21 @@ in
         hideThinkingBlock = true;
         tuiMode = "regular";
         packages = [
-          "npm:pi-lens"
+          # All three are loaded through extensions/clue-menu.ts's Proxy so
+          # their shortcuts live under the clue menu; `extensions = [ ]` keeps
+          # pi managing installs/updates/skills without double-loading them.
+          {
+            source = "npm:pi-lens";
+            extensions = [ ];
+          }
           {
             source = "npm:pi-web-access";
             extensions = [ ];
           }
-          "npm:pi-warden"
+          {
+            source = "npm:pi-warden";
+            extensions = [ ];
+          }
         ];
       };
     };
