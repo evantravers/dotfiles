@@ -23,10 +23,34 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    home.packages = [ pkgs.llm-agents.pi ];
+    programs.pi-coding-agent = {
+      enable = true;
+      package = pkgs.llm-agents.pi;
+      configDir = "${config.xdg.configHome}/${agentDir}";
+      mutableSettings = true;
 
-    home.sessionVariables = {
-      PI_CODING_AGENT_DIR = "${config.xdg.configHome}/${agentDir}/";
+      # Merged into the live settings.json on activation while keeping it
+      # writable for pi (/settings, pi install, changelog versions, model
+      # switching). Omit runtime/ephemeral keys like defaultProvider,
+      # defaultModel, and *ChangelogVersion so pi owns them.
+      settings = {
+        theme = "system";
+        defaultThinkingLevel = "high";
+        defaultTools = [
+          "+codemode"
+          "+tool_search"
+        ];
+        hideThinkingBlock = true;
+        tuiMode = "regular";
+        packages = [
+          "npm:pi-lens"
+          {
+            source = "npm:pi-web-access";
+            extensions = [ ];
+          }
+          "npm:pi-warden"
+        ];
+      };
     };
 
     xdg.configFile = lib.mapAttrs' (
