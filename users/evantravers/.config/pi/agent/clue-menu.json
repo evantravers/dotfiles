@@ -1,0 +1,211 @@
+{
+  "sources": [
+    {
+      "id": "web-access",
+      "package": "pi-web-access",
+      "interceptShortcuts": true,
+      "keepCommands": true
+    },
+    {
+      "id": "lens",
+      "package": "pi-lens",
+      "interceptShortcuts": true,
+      "keepCommands": true
+    },
+    {
+      "id": "warden",
+      "package": "pi-warden",
+      "interceptShortcuts": true,
+      "keepCommands": true
+    }
+  ],
+  "menus": [
+    {
+      "id": "extensions",
+      "title": "Extensions",
+      "shortcut": "ctrl+space",
+      "command": "clue",
+      "anchor": "bottom-right",
+      "items": [
+        {
+          "key": "s",
+          "label": "Web Access",
+          "description": "search, fetch & curator",
+          "autoIncludeSources": ["web-access"],
+          "items": [
+            {
+              "key": "a",
+              "label": "Activity widget",
+              "description": "Toggle search activity",
+              "source": "web-access",
+              "shortcut": "Toggle web search activity"
+            },
+            {
+              "key": "r",
+              "label": "Review search",
+              "description": "Open active curator",
+              "source": "web-access",
+              "shortcut": "Review search results"
+            },
+            {
+              "key": "w",
+              "label": "Web search",
+              "description": "/websearch",
+              "source": "web-access",
+              "command": "websearch"
+            },
+            {
+              "key": "c",
+              "label": "Curator workflow",
+              "description": "/curator (toggle)",
+              "source": "web-access",
+              "command": "curator"
+            },
+            {
+              "key": "s",
+              "label": "Stored results",
+              "description": "/search",
+              "source": "web-access",
+              "command": "search"
+            },
+            {
+              "key": "g",
+              "label": "Google account",
+              "description": "/google-account",
+              "source": "web-access",
+              "command": "google-account"
+            }
+          ]
+        },
+        {
+          "key": "l",
+          "label": "Lens",
+          "description": "LSP, linting & diagnostics",
+          "autoIncludeSources": ["lens"],
+          "items": [
+            {
+              "key": "w",
+              "label": "Diagnostics widget",
+              "description": "/lens-widget-toggle",
+              "source": "lens",
+              "command": "lens-widget-toggle"
+            },
+            {
+              "key": "t",
+              "label": "Toggle pi-lens",
+              "description": "/lens-toggle",
+              "source": "lens",
+              "command": "lens-toggle"
+            },
+            {
+              "key": "c",
+              "label": "Context injection",
+              "description": "/lens-context-toggle",
+              "source": "lens",
+              "command": "lens-context-toggle"
+            },
+            {
+              "key": "h",
+              "label": "Runtime health",
+              "description": "/lens-health",
+              "source": "lens",
+              "command": "lens-health"
+            },
+            {
+              "key": "d",
+              "label": "Technical debt",
+              "description": "/lens-tdi",
+              "source": "lens",
+              "command": "lens-tdi"
+            },
+            {
+              "key": "p",
+              "label": "Latency perf",
+              "description": "/lens-perf",
+              "source": "lens",
+              "command": "lens-perf"
+            },
+            {
+              "key": "i",
+              "label": "Installed tools",
+              "description": "/lens-tools",
+              "source": "lens",
+              "command": "lens-tools"
+            }
+          ]
+        },
+        {
+          "key": "w",
+          "label": "Warden",
+          "description": "guardrails, rules & trace",
+          "autoIncludeSources": ["warden"],
+          "items": [
+            {
+              "key": "t",
+              "label": "Trace sidebar",
+              "description": "Toggle trace sidebar",
+              "source": "warden",
+              "shortcut": "Toggle the pi-warden trace sidebar"
+            },
+            {
+              "key": "s",
+              "label": "Status menu",
+              "description": "/warden status menu",
+              "source": "warden",
+              "command": "warden",
+              "args": "status menu"
+            },
+            {
+              "key": "c",
+              "label": "Config panel",
+              "description": "/warden config",
+              "source": "warden",
+              "command": "warden",
+              "args": "config"
+            },
+            {
+              "key": "r",
+              "label": "Active rules",
+              "description": "/warden rules",
+              "source": "warden",
+              "command": "warden",
+              "args": "rules"
+            },
+            {
+              "key": "p",
+              "label": "Preferences",
+              "description": "/warden prefs",
+              "source": "warden",
+              "command": "warden",
+              "args": "prefs"
+            },
+            {
+              "key": "l",
+              "label": "Open loops",
+              "description": "/warden loops",
+              "source": "warden",
+              "command": "warden",
+              "args": "loops"
+            },
+            {
+              "key": "e",
+              "label": "Recommendations",
+              "description": "/warden recommend",
+              "source": "warden",
+              "command": "warden",
+              "args": "recommend"
+            },
+            {
+              "key": "o",
+              "label": "Rule report",
+              "description": "/warden report",
+              "source": "warden",
+              "command": "warden",
+              "args": "report"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

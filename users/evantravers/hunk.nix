@@ -7,7 +7,7 @@
 
 let
   cfg = config.programs.hunk;
-  skill = "${pkgs.llm-agents.hunk}/skills/hunk-review";
+  skill = "${pkgs.llm-agents.hunk}/share/hunk/skills/hunk-review";
 in
 {
   options.programs.hunk = {

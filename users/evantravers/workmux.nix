@@ -186,5 +186,13 @@ in
     programs.fish.shellAliases = cfg.shellAliases;
 
     programs.tmux.extraConfig = lib.mkIf config.programs.tmux.enable tmuxConfig;
+
+    programs.pi = {
+      skills = lib.genAttrs [ "coordinator" "merge" "open-pr" "rebase" "workmux" "worktree" ] (
+        name: "${cfg.package}/share/skills/workmux/${name}"
+      );
+
+      extensions."workmux-status.ts" = ./.config/pi/agent/extensions/workmux-status.ts;
+    };
   };
 }

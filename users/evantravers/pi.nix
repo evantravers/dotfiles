@@ -7,8 +7,10 @@
 
 let
   cfg = config.programs.pi;
+  jsonFormat = pkgs.formats.json { };
   # Relative to XDG_CONFIG_HOME
   agentDir = "pi/agent";
+  agentDirAbs = "${config.xdg.configHome}/${agentDir}";
 in
 {
   options.programs.pi = {
@@ -17,8 +19,15 @@ in
     skills = lib.mkOption {
       type = lib.types.attrsOf lib.types.path;
       default = { };
-      example = lib.literalExpression ''{ hunk-review = "''${pkgs.llm-agents.hunk}/skills/hunk-review"; }'';
+      example = lib.literalExpression ''{ hunk-review = "''${pkgs.llm-agents.hunk}/share/hunk/skills/hunk-review"; }'';
       description = "Skill folders to link into pi's agent dir, keyed by skill name.";
+    };
+
+    extensions = lib.mkOption {
+      type = lib.types.attrsOf lib.types.path;
+      default = { };
+      example = lib.literalExpression ''{ "clue-menu.ts" = ./.config/pi/agent/extensions/clue-menu.ts; }'';
+      description = "Extension files or folders to link into pi's agent dir, keyed by filename.";
     };
   };
 
@@ -26,8 +35,9 @@ in
     programs.pi-coding-agent = {
       enable = true;
       package = pkgs.llm-agents.pi;
-      configDir = "${config.xdg.configHome}/${agentDir}";
+      configDir = agentDirAbs;
       mutableSettings = true;
+      context = ./.config/pi/agent/AGENTS.md;
 
       # Merged into the live settings.json on activation while keeping it
       # writable for pi (/settings, pi install, changelog versions, model
@@ -53,8 +63,44 @@ in
       };
     };
 
-    xdg.configFile = lib.mapAttrs' (
-      name: source: lib.nameValuePair "${agentDir}/skills/${name}" { inherit source; }
-    ) cfg.skills;
+    programs.pi.extensions."clue-menu.ts" = ./.config/pi/agent/extensions/clue-menu.ts;
+
+    xdg.configFile = lib.mkMerge [
+      { "${agentDir}/clue-menu.json".source = ./.config/pi/agent/clue-menu.json; }
+      (lib.mapAttrs' (
+        name: source: lib.nameValuePair "${agentDir}/skills/${name}" { inherit source; }
+      ) cfg.skills)
+      (lib.mapAttrs' (
+        name: source: lib.nameValuePair "${agentDir}/extensions/${name}" { inherit source; }
+      ) cfg.extensions)
+    ];
+
+    # Extension configs that extensions/pi also write interactively; merge on
+    # activation using the same Home Manager helper as mutableSettings.
+    home.activation = {
+      piWebSearchConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] (
+        lib.hm.generators.mkImpureConfigMerger {
+          inherit pkgs;
+          format = "json";
+          empty = "{}";
+          jqOperation = "$dynamic * $static";
+          path = "${agentDirAbs}/web-search.json";
+          staticSettings = jsonFormat.generate "pi-web-search.json" { workflow = "summary-review"; };
+        }
+      );
+
+      piLensConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] (
+        lib.hm.generators.mkImpureConfigMerger {
+          inherit pkgs;
+          format = "json";
+          empty = "{}";
+          jqOperation = "$dynamic * $static";
+          path = "${config.home.homeDirectory}/.pi-lens/config.json";
+          staticSettings = jsonFormat.generate "pi-lens-config.json" {
+            languages.elixir.lsp.server = "expert";
+          };
+        }
+      );
+    };
   };
 }
