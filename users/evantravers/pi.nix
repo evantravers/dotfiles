@@ -110,6 +110,20 @@ in
           };
         }
       );
+
+      piWardenConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] (
+        lib.hm.generators.mkImpureConfigMerger {
+          inherit pkgs;
+          format = "json";
+          empty = "{}";
+          jqOperation = "$dynamic * $static";
+          path = "${agentDirAbs}/pi-warden/config.json";
+          staticSettings = jsonFormat.generate "pi-warden-config.json" {
+            typesafeBackend = "warden-s1";
+            localModel.autoDownload = true;
+          };
+        }
+      );
     };
   };
 }
