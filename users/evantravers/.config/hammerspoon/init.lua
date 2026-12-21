@@ -277,7 +277,7 @@ Hyper:bind({}, 'h', nil, function()
 end)
 
 Hyper:bind({}, 'p', nil, function()
-  hs.urlevent.openURL("https://claude.ai")
+  hs.urlevent.openURL("https://duck.ai")
 end)
 
 -- Add new functionality to the OSX Move Windows commands
