@@ -32,35 +32,6 @@
     llm-agents = inputs.llm-agents.packages.${prev.stdenv.hostPlatform.system};
   };
 
-  vim-plugin-mini-nvim-main = final: prev: {
-    unstable = prev.unstable // {
-      vimPlugins = prev.unstable.vimPlugins // {
-        mini-nvim =
-          let
-            inherit (final.unstable) lib;
-            nixpkgsMini = prev.unstable.vimPlugins.mini-nvim;
-            # The fix landed on main after v0.18.0 (2026-10-22), and nixpkgs
-            # tracks mini.nvim releases, so the next release includes it.
-            inNixpkgs = lib.versionAtLeast nixpkgsMini.version "0.19.0";
-          in
-          lib.warnIf inNixpkgs
-            ''
-              mini.nvim's multicursor fixes (nvim-mini/mini.nvim#2546) are now in nixpkgs vimPlugins; the vim-plugin-mini-nvim-main overlay and flake input can be removed.
-            ''
-            (
-              if inNixpkgs then
-                nixpkgsMini
-              else
-                final.unstable.vimUtils.buildVimPlugin {
-                  pname = "mini-nvim";
-                  version = inputs.mini-nvim.shortRev;
-                  src = inputs.mini-nvim;
-                }
-            );
-      };
-    };
-  };
-
   mini-diff-jj = final: _prev: {
     mini-diff-jj =
       let
