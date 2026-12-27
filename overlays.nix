@@ -13,7 +13,6 @@
 
   promote-unstable = final: _prev: {
     inherit (final.unstable)
-      devenv
       jj-starship
       jujutsu
       llama-cpp
