@@ -3,6 +3,8 @@
 --   - Quickfix list (]q / [q) navigates between tour stops.
 --   - Location list (]l / [l) navigates between marked points inside a stop.
 --   - Native WinBar pins the stop title & 1-line summary at the top while scrolling.
+--   - Native preview popovers (vim.lsp.util.open_floating_preview) show badge notes
+--     on ]l/[l selection and CursorHold.
 --
 -- Usage:
 --   nvim --clean -u NONE -l scripts/tour-nvim.lua <socket> <command> [json | -]
@@ -57,11 +59,23 @@ local cmd, opts = ...
 opts = opts or {}
 
 local NS = vim.api.nvim_create_namespace("code_tour")
+local AUGROUP_NAME = "code_tour"
+
 local STATE = rawget(_G, "__code_tour_state")
 if not STATE then
-  STATE = { orig_winbar = {}, diagram_win = nil, diagram_buf = nil, compare_win = nil, last_qf_idx = nil }
+  STATE = {
+    orig_winbar = {},
+    diagram_win = nil,
+    diagram_buf = nil,
+    compare_win = nil,
+    last_qf_idx = nil,
+    last_loc_idx = nil,
+    badge_notes = {},
+    popover_win = nil,
+  }
   _G.__code_tour_state = STATE
 end
+STATE.badge_notes = STATE.badge_notes or {}
 
 local function get_hl(name)
   local ok, hl = pcall(vim.api.nvim_get_hl, 0, { name = name, link = false })
@@ -94,12 +108,6 @@ end
 
 setup_highlights()
 
-if not STATE.hl_autocmd then
-  STATE.hl_autocmd = vim.api.nvim_create_autocmd("ColorScheme", {
-    callback = setup_highlights,
-  })
-end
-
 local function clamp_line(buf, lnum)
   local count = vim.api.nvim_buf_line_count(buf)
   if count < 1 then return 0 end
@@ -127,12 +135,28 @@ local function get_main_win()
   return cur
 end
 
+local function close_popover()
+  if STATE.popover_win and vim.api.nvim_win_is_valid(STATE.popover_win) then
+    pcall(vim.api.nvim_win_close, STATE.popover_win, true)
+  end
+  STATE.popover_win = nil
+end
+
+local function clear_buf_marks(buf)
+  if buf and vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_buf_is_loaded(buf) then
+    vim.api.nvim_buf_clear_namespace(buf, NS, 0, -1)
+  end
+  STATE.badge_notes[buf] = nil
+end
+
 local function clear_all_marks()
+  close_popover()
   for _, b in ipairs(vim.api.nvim_list_bufs()) do
     if vim.api.nvim_buf_is_loaded(b) then
       vim.api.nvim_buf_clear_namespace(b, NS, 0, -1)
     end
   end
+  STATE.badge_notes = {}
 end
 
 local function esc_stl(s)
@@ -180,23 +204,106 @@ local function restore_winbars()
   STATE.orig_winbar = {}
 end
 
--- Keep sticky WinBar updated when the user jumps stops natively with ]q / [q / :cc / :copen
-if not STATE.qf_autocmd then
-  STATE.qf_autocmd = vim.api.nvim_create_autocmd({ "BufEnter", "CursorMoved" }, {
+local function format_badge_lines(bg)
+  local head = (bg.summary and bg.summary ~= "" and tostring(bg.summary))
+    or (bg.text and bg.text ~= "" and tostring(bg.text))
+    or nil
+  if not head and not bg.detail then return nil end
+
+  local lines = {}
+  if head then
+    local prefix = (bg.sign and bg.sign ~= "") and (tostring(bg.sign) .. " ") or ""
+    table.insert(lines, "**" .. prefix .. head .. "**")
+  end
+  if type(bg.detail) == "table" and #bg.detail > 0 then
+    if #lines > 0 then table.insert(lines, "") end
+    for _, l in ipairs(bg.detail) do
+      table.insert(lines, tostring(l))
+    end
+  elseif type(bg.detail) == "string" and bg.detail:match("%S") then
+    if #lines > 0 then table.insert(lines, "") end
+    for _, l in ipairs(vim.split(bg.detail, "\n", { plain = true })) do
+      table.insert(lines, l)
+    end
+  end
+  return #lines > 0 and lines or nil
+end
+
+local function show_badge_popover(win)
+  win = win or vim.api.nvim_get_current_win()
+  if not vim.api.nvim_win_is_valid(win) then return end
+  if vim.api.nvim_get_mode().mode ~= "n" then return end
+  if vim.api.nvim_win_get_config(win).relative ~= "" then return end
+
+  local buf = vim.api.nvim_win_get_buf(win)
+  local notes = STATE.badge_notes[buf]
+  if not notes then return end
+
+  local row = vim.api.nvim_win_get_cursor(win)[1] - 1
+  local lines = notes[row]
+  if not lines then return end
+
+  local border = (vim.fn.exists("+winborder") == 1 and vim.o.winborder ~= "") and vim.o.winborder or "rounded"
+  local _, fwin = vim.lsp.util.open_floating_preview(lines, "markdown", {
+    border = border,
+    focus_id = "code_tour",
+    focus = false,
+    max_width = math.min(72, math.max(30, vim.api.nvim_win_get_width(win) - 6)),
+    wrap = true,
+  })
+  if fwin and vim.api.nvim_win_is_valid(fwin) then
+    STATE.popover_win = fwin
+  end
+end
+
+local function ensure_autocmds()
+  local group = vim.api.nvim_create_augroup(AUGROUP_NAME, { clear = true })
+  vim.api.nvim_create_autocmd("ColorScheme", {
+    group = group,
+    callback = setup_highlights,
+  })
+  -- Sync sticky WinBar on ]q / [q and open badge popover on ]l / [l
+  vim.api.nvim_create_autocmd({ "BufEnter", "CursorMoved" }, {
+    group = group,
     callback = function()
       local qf = vim.fn.getqflist({ idx = 0, size = 0, title = 0 })
-      if not qf or qf.size == 0 or not tostring(qf.title or ""):match("^Code Tour") then return end
-      if qf.idx == STATE.last_qf_idx then return end
-      local items = vim.fn.getqflist()
-      local item = items and items[qf.idx]
-      if not item then return end
-      STATE.last_qf_idx = qf.idx
-      local win = get_main_win()
-      local buf = vim.api.nvim_win_get_buf(win)
-      local prefix = string.format("[%d/%d]", qf.idx, qf.size)
-      set_winbar(win, prefix, item.text, buf)
+      if qf and qf.size > 0 and tostring(qf.title or ""):match("^Code Tour") and qf.idx ~= STATE.last_qf_idx then
+        local items = vim.fn.getqflist()
+        local item = items and items[qf.idx]
+        if item then
+          STATE.last_qf_idx = qf.idx
+          local win = get_main_win()
+          local buf = vim.api.nvim_win_get_buf(win)
+          set_winbar(win, string.format("[%d/%d]", qf.idx, qf.size), item.text, buf)
+        end
+      end
+
+      local win = vim.api.nvim_get_current_win()
+      local loc = vim.fn.getloclist(win, { idx = 0, size = 0, title = 0 })
+      if loc and loc.size > 0 and tostring(loc.title or "") == "Tour Points" then
+        if STATE.last_loc_idx ~= nil and loc.idx ~= STATE.last_loc_idx then
+          local items = vim.fn.getloclist(win)
+          local item = items and items[loc.idx]
+          local cur_buf = vim.api.nvim_win_get_buf(win)
+          local cur_line = vim.api.nvim_win_get_cursor(win)[1]
+          if item and item.bufnr == cur_buf and item.lnum == cur_line then
+            vim.schedule(function() show_badge_popover(win) end)
+          end
+        end
+        STATE.last_loc_idx = loc.idx
+      end
     end,
   })
+  vim.api.nvim_create_autocmd("CursorHold", {
+    group = group,
+    callback = function()
+      show_badge_popover(vim.api.nvim_get_current_win())
+    end,
+  })
+end
+
+local function clear_autocmds()
+  pcall(vim.api.nvim_del_augroup_by_name, AUGROUP_NAME)
 end
 
 local function open_file_in_win(win, file)
@@ -224,6 +331,7 @@ end
 
 local function populate_loclist(win, buf, badges)
   if type(badges) ~= "table" or #badges == 0 then
+    STATE.last_loc_idx = nil
     pcall(vim.fn.setloclist, win, {}, "r", { title = "Tour Points", items = {} })
     return 0
   end
@@ -250,6 +358,7 @@ local function populate_loclist(win, buf, badges)
   end
   table.sort(items, function(a, b) return a.lnum < b.lnum end)
   pcall(vim.fn.setloclist, win, {}, " ", { title = "Tour Points", items = items })
+  STATE.last_loc_idx = vim.fn.getloclist(win, { idx = 0 }).idx
   return #items
 end
 
@@ -372,6 +481,12 @@ local function apply_decorations(win, buf, spec)
         vim.api.nvim_buf_set_extmark(buf, NS, row, 0, em)
         count = count + 1
       end
+
+      local note = format_badge_lines(bg)
+      if note then
+        STATE.badge_notes[buf] = STATE.badge_notes[buf] or {}
+        STATE.badge_notes[buf][row] = note
+      end
     end
   end
 
@@ -409,6 +524,7 @@ local function position_viewport(win, line, scroll_mode)
   if is_insert_mode() then
     return false
   end
+  close_popover()
   local buf = vim.api.nvim_win_get_buf(win)
   local target = clamp_line(buf, line) + 1
   vim.api.nvim_win_set_cursor(win, { target, 0 })
@@ -476,6 +592,7 @@ if cmd == "ping" or cmd == "state" then
   return vim.json.encode(collect_state())
 
 elseif cmd == "stop" then
+  ensure_autocmds()
   local win = get_main_win()
   if opts.clear_all ~= false then
     clear_all_marks()
@@ -499,7 +616,7 @@ elseif cmd == "stop" then
 
   local buf = open_file_in_win(win, file)
   if opts.clear_all == false then
-    vim.api.nvim_buf_clear_namespace(buf, NS, 0, -1)
+    clear_buf_marks(buf)
   end
   local marks, skipped = apply_decorations(win, buf, opts)
   local loc_count = populate_loclist(win, buf, opts.badges)
@@ -528,6 +645,7 @@ elseif cmd == "stop" then
   return vim.json.encode(st)
 
 elseif cmd == "annotate" then
+  ensure_autocmds()
   local win = get_main_win()
   local buf = opts.file and open_file_in_win(win, opts.file) or vim.api.nvim_win_get_buf(win)
   local marks, skipped = apply_decorations(win, buf, opts)
@@ -544,6 +662,7 @@ elseif cmd == "annotate" then
   return vim.json.encode(st)
 
 elseif cmd == "compare" then
+  ensure_autocmds()
   local main_win = get_main_win()
   local cmp_win = STATE.compare_win
   if not (cmp_win and vim.api.nvim_win_is_valid(cmp_win)) then
@@ -554,7 +673,7 @@ elseif cmd == "compare" then
     STATE.compare_win = cmp_win
   end
   local buf = open_file_in_win(cmp_win, opts.file)
-  vim.api.nvim_buf_clear_namespace(buf, NS, 0, -1)
+  clear_buf_marks(buf)
   local marks, skipped = apply_decorations(cmp_win, buf, opts)
   set_winbar(cmp_win, opts.title, opts.summary, buf)
   if opts.line then
@@ -622,6 +741,7 @@ elseif cmd == "close-diagram" then
   return vim.json.encode({ ok = true })
 
 elseif cmd == "qflist" then
+  ensure_autocmds()
   local items = {}
   for _, item in ipairs(opts.items or opts) do
     table.insert(items, {
@@ -641,11 +761,9 @@ elseif cmd == "qflist" then
 elseif cmd == "clear" then
   clear_all_marks()
   restore_winbars()
+  clear_autocmds()
   STATE.last_qf_idx = nil
-  if STATE.qf_autocmd then
-    pcall(vim.api.nvim_del_autocmd, STATE.qf_autocmd)
-    STATE.qf_autocmd = nil
-  end
+  STATE.last_loc_idx = nil
   local win = get_main_win()
   pcall(vim.fn.setloclist, win, {}, "r", { title = "", items = {} })
   if STATE.diagram_win and vim.api.nvim_win_is_valid(STATE.diagram_win) then
@@ -658,6 +776,9 @@ elseif cmd == "clear" then
 elseif cmd == "quit" then
   clear_all_marks()
   restore_winbars()
+  clear_autocmds()
+  STATE.last_qf_idx = nil
+  STATE.last_loc_idx = nil
   local modified = {}
   for _, b in ipairs(vim.api.nvim_list_bufs()) do
     if vim.api.nvim_buf_is_loaded(b) and vim.bo[b].modified then

@@ -71,7 +71,7 @@ For every stop:
    - Pass `"title"` (`[k/N] Symbol`) and a crisp 1-line `"summary"` — `tour-nvim.lua` pins them in the native `winbar` at the top of the window (`  [k/N] Symbol — 1-line summary  %=  relative/path  `) so the takeaway stays sticky while scrolling.
    - Frame the focal block quietly with `"range": { "start": ..., "end": ... }` (single-column gutter rail `┃`, **no** background wash).
    - Underline 1–3 key expressions with `"spans"` (prefer `"match": "exact_substring"`). All marks use one unified theme accent color.
-   - Place 2–4 numbered gutter signs (`"badges"` with `"sign": "①"`, `"②"`, `"③"`). Give each badge a concise `"summary"` (shown when jumping with `]l`/`[l`), and keep `"text"` (EOL hint) optional and ultra-short (2–4 words on short lines only). **Never repeat `①` in both `sign` and `text`.**
+   - Place 2–4 numbered gutter signs (`"badges"` with `"sign": "①"`, `"②"`, `"③"`). Give each badge a concise `"summary"` (and optional Markdown `"detail"` string or line array) — `tour-nvim.lua` populates the location list and shows it in a native preview popover on `]l`/`[l` selection and `CursorHold`. Keep `"text"` (EOL hint) optional and ultra-short (2–4 words on short lines only). **Never repeat `①` in both `sign` and `text`.**
    - **Omit `"banner"` by default** — the sticky `winbar` already anchors the summary without splitting the code buffer.
 2. **Verify visibility** from the JSON returned by `stop`:
    - Confirm the focal `range` lies inside `topline`..`botline` and check `skipped_eol_badges` if any line was too wide for an EOL hint.
@@ -84,7 +84,7 @@ For every stop:
 ### 4. Visual Restraint (Single Color, Native to Vim)
 
 - **One guide color, zero rainbow noise.** All tour signs and underlines share a single calm theme accent (`TourSign` / `TourSpan`); rails and optional EOL hints stay neutral `NonText`/`Comment`.
-- **Sticky summary in `winbar`, prose in chat.** Never shade big ranges with `line_hl_group`, never insert solid-fill banners into code, and never cover code with floating popups.
+- **Sticky summary in `winbar`, prose in chat, ephemeral popovers on `]l`/`CursorHold`.** Never shade big ranges with `line_hl_group`, never insert solid-fill banners into code, and never open persistent/unsolicited popups over code.
 - **Never hijack `vim.diagnostic`.** Keeping stops in Quickfix (`]q`/`[q`) and points in the Location list (`]l`/`[l`) gives native bracket navigation without colliding with real LSP errors on `]d`/`[d`.
 - **Never use `overlay`, `right_align`, or `conceal`.** `scripts/tour-nvim.lua` uses `hl_mode = "combine"`, defaults EOL badges to `"eol"` with an automatic width guard, and deduplicates `┃` against numbered signs so the gutter stays 1 column wide.
 - **Use `compare` only on wide panes** (`columns >= 120`) for caller ↔ callee side-by-side views; call `unsplit` when done. Use `diagram` sparingly for a brief ASCII flow map in a bottom scratch split (`q` closes).

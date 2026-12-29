@@ -53,7 +53,7 @@ Because tour stops live in the **Quickfix list** and the current stop's marked p
 | **Tour stops (Quickfix)** | `]Q` / `[Q` | Last / first tour stop |
 | **Tour stops (Quickfix)** | `]<C-q>` / `[<C-q>` | Next / previous file in the tour |
 | **Tour stops (Quickfix)** | `:copen` / `:cclose` | Open / close the full stop list |
-| **Stop points (Location list)** | `]l` / `[l` | Next / previous annotated point (`①` → `②` → `③`) in the current stop |
+| **Stop points (Location list)** | `]l` / `[l` | Next / previous annotated point (`①` → `②` → `③`) in the current stop (opens its popover) |
 | **Stop points (Location list)** | `]L` / `[L` | Last / first annotated point in the current stop |
 | **Stop points (Location list)** | `:lopen` / `:lclose` | Open / close the current stop's points drawer |
 
@@ -74,8 +74,9 @@ Because tour stops live in the **Quickfix list** and the current stop's marked p
 | **Quickfix + Location Lists** | `setqflist` / `setloclist` | Native `]q`/`[q` (stops) and `]l`/`[l` (points in stop) | Always load `qflist` at tour start and pass `qf_index` on every `stop`. `badges` automatically populate the location list. |
 | **Sticky Summary `winbar`** | `vim.wo[win].winbar` | Full-width native top bar: `[2/6] Charge — locks row before calling Stripe    app/services/billing/charge.rb` | Always pass `title` + a crisp 1-line `summary` on `stop`. Truncates gracefully (`%<`) and updates automatically on `]q`/`[q`. |
 | **Gutter Rail (`range`)** | `extmark`: `sign_text = "┃"` + `number_hl_group` | Single-column neutral rail framing the focal block | **No background slab.** Automatically skips rows that have a numbered badge sign so you never get `②┃`. |
-| **Numbered Gutter Signs (`badges`)** | `extmark`: `sign_text = "①"`, `sign_hl_group = "TourSign"` | Single-color `①`, `②`, `③` in the sign column | Sits completely left of code and adds an entry to the location list (`]l`/`[l`). Give each badge a short `summary` (or `text`) so `]l`/`[l` prints a clear note in the command line. |
+| **Numbered Gutter Signs (`badges`)** | `extmark`: `sign_text = "①"`, `sign_hl_group = "TourSign"` | Single-color `①`, `②`, `③` in the sign column | Sits completely left of code, populates the location list (`]l`/`[l`), and attaches a native preview popover from `summary` (+ optional `detail`). |
 | **Underlined Spans (`spans`)** | `extmark`: `underline = true`, `sp = accent` | Crisp single-color underline under an exact token/expression | Preserves 100% of Treesitter syntax colors without background blocks. Prefer `"match": "substring"` over column offsets. |
+| **Badge Popovers** | `vim.lsp.util.open_floating_preview` | Native Markdown preview float (inherits `winborder`, auto-dismisses on move) | Opens on `]l`/`[l` selection and native `CursorHold` when the cursor rests on a `①`/`②`/`③` line. |
 | **Quiet EOL Hints (`badges.text`)** | `extmark`: `virt_text_pos = "eol"`, `hl_mode = "combine"` | Neutral muted italic `  · 2–4 words` (like LSP inlay hints) | Optional and **short lines only**. Never repeat `①` in both `sign` and `text`. Auto-skipped if `< 12` columns remain so nothing clips or crowds code. |
 
 ### Tier 2 — Occasional / Structural Views
@@ -92,7 +93,7 @@ Because tour stops live in the **Quickfix list** and the current stop's marked p
 | **Multi-color guide tones** | Competes with syntax highlighting and creates visual clutter. Stick to one calm accent color. |
 | **Full-block `line_hl_group` slabs** | Washes out contrast and clashes with minimal themes (e.g. Zenbones). |
 | **Solid-background `virt_lines` banners** | Cuts the code block in half and duplicates the sticky `winbar`. |
-| **Floating popups (`nvim_open_win`) over code** | Obscures code lines. Keep deep prose in chat and the 1-line summary in `winbar`. |
+| **Persistent / unsolicited floating popups over code** | Obscures code lines while reading chat. Badge popovers are ephemeral (`]l`/`[l` and `CursorHold`, auto-dismissing on movement); keep deeper prose in chat and the 1-line summary in `winbar`. |
 | **`virt_text_pos = "overlay"` or `"right_align"`** | Overwrites real characters on long lines. Default to `"eol"` with `hl_mode = "combine"`. |
 | **Writing tour marks as `vim.diagnostic`** | Collides with real LSP errors/warnings on `]d`/`[d` and triggers diagnostic virtual-line/sign configs. Use Quickfix + Location lists instead. |
 | **Duplicating `①` in gutter + EOL text** | Redundant noise. Keep the number in the gutter only. |
@@ -110,7 +111,7 @@ TOUR="<skill-dir>/scripts/tour"
 
 ### `stop` — Navigate + set sticky summary + apply single-color marks
 
-All line numbers are **1-based**. Pass `qf_index` to keep Quickfix synced, `title` + `summary` for the sticky `winbar`, and `badges` (with optional `summary` for `]l`/`[l` and optional short `text` for EOL hints).
+All line numbers are **1-based**. Pass `qf_index` to keep Quickfix synced, `title` + `summary` for the sticky `winbar`, and `badges` (with `summary` and optional multi-line Markdown `detail` for `]l`/`[l` + native preview popovers, plus optional short `text` for EOL hints).
 
 ```sh
 "$TOUR" stop - <<'JSON'
@@ -127,7 +128,7 @@ All line numbers are **1-based**. Pass `qf_index` to keep Quickfix synced, `titl
     { "line": 49, "match": "idempotency_key" }
   ],
   "badges": [
-    { "line": 42, "sign": "①", "text": "row lock", "summary": "Acquires DB row lock before external I/O" },
+    { "line": 42, "sign": "①", "text": "row lock", "summary": "Acquires DB row lock before external I/O", "detail": "Held until the transaction commits so concurrent retries wait instead of double-charging." },
     { "line": 49, "sign": "②", "text": "retry guard", "summary": "Keyed on invoice_id so retries don't double-charge" },
     { "line": 53, "sign": "③", "summary": "External Stripe gateway call (side effect)" }
   ]
@@ -138,7 +139,7 @@ JSON
 Notice how clean that is:
 - **Sticky `winbar`**: `[2/5] Charge#call — Locks the record before hitting Stripe so retries stay idempotent    app/services/billing/charge.rb` stays pinned at the top even as the user scrolls.
 - **Single color**: `①`, `②`, `③` and the underlines on `with_lock` / `idempotency_key` all share one calm theme accent; the `┃` rail and EOL hints stay neutral muted grey.
-- **Native navigation**: `]q` / `[q` jumps between stops 1..5 (updating the sticky `winbar`); `]l` / `[l` steps between `①`, `②`, `③` inside the stop and prints each point's `summary` in Vim's command line.
+- **Native navigation & popovers**: `]q` / `[q` jumps between stops 1..5 (updating the sticky `winbar`); `]l` / `[l` steps between `①`, `②`, `③` inside the stop and opens each point's native preview popover (also shown on `CursorHold`, inheriting Neovim's `winborder` and `updatetime`).
 
 ### Lifecycle commands (`scripts/tour`)
 
