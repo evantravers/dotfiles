@@ -1,0 +1,530 @@
+#!/usr/bin/env bash
+# Wrapper CLI for the code-tour skill:
+#   - Manages Rex pane lifecycle (open / close / info) and per-pane state
+#   - Proxies Neovim RPC commands to sibling script tour-nvim.lua
+#
+# Usage:
+#   tour [--sock PATH] [--block ID] [--anchor ID] [--state PATH] <command> [args...]
+#
+# Lifecycle commands:
+#   open [options] [file]   Launch Neovim in a Rex split, wait for RPC, save state
+#     --split DIR             Split direction (default: right)
+#     --ratio N               Split ratio percent (default: 60)
+#     --label NAME            Rex pane label (default: Tour)
+#     --cwd DIR               Working directory for Neovim (default: $PWD)
+#     --focus                 Focus the Neovim split (default: keep focus in chat)
+#     --timeout SECS          Max seconds to wait for RPC readiness (default: 5)
+#   close [--force]         Quit Neovim cleanly via RPC, close pane if needed, clean state
+#   info                    Show resolved socket, block_id, anchor_block, and liveness
+#
+# Neovim RPC commands (proxied to tour-nvim.lua):
+#   ping | state | qflist | stop | annotate | compare | unsplit |
+#   diagram | close-diagram | clear | quit
+
+set -euo pipefail
+
+SOURCE="${BASH_SOURCE[0]}"
+while [[ -L "$SOURCE" ]]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+LUA_SCRIPT="$SCRIPT_DIR/tour-nvim.lua"
+
+fail() {
+  local msg="$1"
+  if command -v jq >/dev/null 2>&1; then
+    jq -nc --arg error "$msg" '{ok: false, error: $error}' >&2
+  else
+    printf '{"ok":false,"error":"%s"}\n' "${msg//\"/\\\"}" >&2
+  fi
+  exit 1
+}
+
+require_cmd() {
+  command -v "$1" >/dev/null 2>&1 || fail "missing required command: $1"
+}
+
+usage() {
+  sed -n '2,23p' "$SOURCE" | sed 's/^# \{0,1\}//'
+}
+
+SOCK="${TOUR_SOCK:-}"
+BLOCK="${TOUR_BLOCK:-}"
+ANCHOR="${REX_BLOCK:-}"
+STATE_FILE="${TOUR_STATE_FILE:-}"
+STATE_DIR="${TOUR_STATE_DIR:-/tmp}"
+
+# Parse global options before the subcommand
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --sock)
+      [[ $# -ge 2 ]] || fail "--sock requires a value"
+      SOCK="$2"
+      shift 2
+      ;;
+    --sock=*)
+      SOCK="${1#*=}"
+      shift
+      ;;
+    --block)
+      [[ $# -ge 2 ]] || fail "--block requires a value"
+      BLOCK="$2"
+      shift 2
+      ;;
+    --block=*)
+      BLOCK="${1#*=}"
+      shift
+      ;;
+    --anchor|-b)
+      [[ $# -ge 2 ]] || fail "$1 requires a value"
+      ANCHOR="$2"
+      shift 2
+      ;;
+    --anchor=*)
+      ANCHOR="${1#*=}"
+      shift
+      ;;
+    --state)
+      [[ $# -ge 2 ]] || fail "--state requires a value"
+      STATE_FILE="$2"
+      shift 2
+      ;;
+    --state=*)
+      STATE_FILE="${1#*=}"
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*)
+      fail "unknown global option: $1"
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+[[ $# -ge 1 ]] || { usage >&2; exit 1; }
+CMD="$1"
+shift
+
+resolve_anchor() {
+  if [[ -n "$ANCHOR" ]]; then
+    printf '%s' "$ANCHOR"
+    return 0
+  fi
+  if command -v rex >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+    local whoami_id
+    whoami_id="$(rex whoami --json 2>/dev/null | jq -er '.block_id // empty' 2>/dev/null || true)"
+    if [[ -n "$whoami_id" ]]; then
+      ANCHOR="$whoami_id"
+      printf '%s' "$ANCHOR"
+      return 0
+    fi
+  fi
+  return 1
+}
+
+resolve_state_file() {
+  if [[ -n "$STATE_FILE" ]]; then
+    printf '%s' "$STATE_FILE"
+    return 0
+  fi
+  local anchor_id
+  if anchor_id="$(resolve_anchor)"; then
+    local safe_id
+    safe_id="$(printf '%s' "$anchor_id" | tr -cs '[:alnum:]_-' '_')"
+    STATE_FILE="${STATE_DIR%/}/code-tour-${safe_id}.json"
+    printf '%s' "$STATE_FILE"
+    return 0
+  fi
+  return 1
+}
+
+load_state() {
+  local sf
+  sf="$(resolve_state_file || true)"
+  if [[ -n "$sf" && -f "$sf" ]]; then
+    require_cmd jq
+    if [[ -z "$SOCK" ]]; then
+      SOCK="$(jq -r '.socket // empty' "$sf" 2>/dev/null || true)"
+    fi
+    if [[ -z "$BLOCK" ]]; then
+      BLOCK="$(jq -r '.block_id // empty' "$sf" 2>/dev/null || true)"
+    fi
+    if [[ -z "$ANCHOR" ]]; then
+      ANCHOR="$(jq -r '.anchor_block // empty' "$sf" 2>/dev/null || true)"
+    fi
+  fi
+}
+
+run_lua() {
+  require_cmd nvim
+  [[ -f "$LUA_SCRIPT" ]] || fail "missing controller script: $LUA_SCRIPT"
+  nvim --clean -u NONE -l "$LUA_SCRIPT" "$@"
+}
+
+cmd_open() {
+  require_cmd rex
+  require_cmd jq
+  require_cmd nvim
+  require_cmd uuidgen
+
+  local split="right"
+  local ratio="60"
+  local label="Tour"
+  local cwd="$PWD"
+  local focus="false"
+  local timeout_secs="5"
+  local first_file=""
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --split)
+        [[ $# -ge 2 ]] || fail "--split requires a value"
+        split="$2"
+        shift 2
+        ;;
+      --split=*)
+        split="${1#*=}"
+        shift
+        ;;
+      --ratio)
+        [[ $# -ge 2 ]] || fail "--ratio requires a value"
+        ratio="$2"
+        shift 2
+        ;;
+      --ratio=*)
+        ratio="${1#*=}"
+        shift
+        ;;
+      --label)
+        [[ $# -ge 2 ]] || fail "--label requires a value"
+        label="$2"
+        shift 2
+        ;;
+      --label=*)
+        label="${1#*=}"
+        shift
+        ;;
+      --cwd|-c)
+        [[ $# -ge 2 ]] || fail "$1 requires a value"
+        cwd="$2"
+        shift 2
+        ;;
+      --cwd=*)
+        cwd="${1#*=}"
+        shift
+        ;;
+      --focus)
+        focus="true"
+        shift
+        ;;
+      --focus=*)
+        focus="${1#*=}"
+        shift
+        ;;
+      --no-focus)
+        focus="false"
+        shift
+        ;;
+      --timeout)
+        [[ $# -ge 2 ]] || fail "--timeout requires a value"
+        timeout_secs="$2"
+        shift 2
+        ;;
+      --timeout=*)
+        timeout_secs="${1#*=}"
+        shift
+        ;;
+      --sock)
+        [[ $# -ge 2 ]] || fail "--sock requires a value"
+        SOCK="$2"
+        shift 2
+        ;;
+      --sock=*)
+        SOCK="${1#*=}"
+        shift
+        ;;
+      --anchor|-b)
+        [[ $# -ge 2 ]] || fail "$1 requires a value"
+        ANCHOR="$2"
+        shift 2
+        ;;
+      --anchor=*)
+        ANCHOR="${1#*=}"
+        shift
+        ;;
+      --state)
+        [[ $# -ge 2 ]] || fail "--state requires a value"
+        STATE_FILE="$2"
+        shift 2
+        ;;
+      --state=*)
+        STATE_FILE="${1#*=}"
+        shift
+        ;;
+      -h|--help)
+        usage
+        exit 0
+        ;;
+      --)
+        shift
+        if [[ $# -ge 1 ]]; then
+          first_file="$1"
+          shift
+        fi
+        break
+        ;;
+      -*)
+        fail "unknown option for open: $1"
+        ;;
+      *)
+        if [[ -z "$first_file" ]]; then
+          first_file="$1"
+          shift
+        else
+          fail "unexpected extra argument for open: $1"
+        fi
+        ;;
+    esac
+  done
+
+  [[ "$timeout_secs" =~ ^[0-9]+$ ]] || fail "--timeout must be a whole number of seconds"
+
+  local anchor_id
+  anchor_id="$(resolve_anchor)" || fail "could not determine Rex anchor block (set REX_BLOCK or pass --anchor)"
+
+  if [[ -z "$SOCK" ]]; then
+    local uuid
+    uuid="$(uuidgen | tr '[:upper:]' '[:lower:]')"
+    SOCK="/tmp/nvim-tour-${uuid}.sock"
+  elif [[ -e "$SOCK" ]]; then
+    fail "socket path already exists: $SOCK"
+  fi
+
+  local split_cmd=(
+    rex split
+    -b "$anchor_id"
+    "--split=$split"
+    --ratio "$ratio"
+    "--focus=$focus"
+    --label "$label"
+    -c "$cwd"
+    --json
+    -- nvim --listen "$SOCK"
+  )
+  if [[ -n "$first_file" ]]; then
+    split_cmd+=(-- "$first_file")
+  fi
+
+  local created
+  created="$("${split_cmd[@]}")" || fail "rex split failed"
+
+  local block_id
+  block_id="$(printf '%s' "$created" | jq -er '.block_ids[0]')" || fail "failed to parse block_id from rex split output"
+
+  local max_iters
+  max_iters=$(( timeout_secs * 20 ))
+  (( max_iters < 1 )) && max_iters=1
+
+  local i ping_out="" ready=0
+  for (( i = 0; i < max_iters; i++ )); do
+    if [[ -S "$SOCK" ]]; then
+      if ping_out="$(run_lua "$SOCK" ping 2>/dev/null)"; then
+        ready=1
+        break
+      fi
+    fi
+    sleep 0.05
+  done
+
+  if (( ! ready )); then
+    jq -nc \
+      --arg error "timed out waiting for Neovim RPC socket after ${timeout_secs}s" \
+      --arg socket "$SOCK" \
+      --arg block_id "$block_id" \
+      '{ok: false, error: $error, socket: $socket, block_id: $block_id}' >&2
+    exit 1
+  fi
+
+  local sf
+  sf="$(resolve_state_file)"
+  local tmp_sf="${sf}.tmp.$$"
+  jq -n \
+    --arg socket "$SOCK" \
+    --arg block_id "$block_id" \
+    --arg anchor_block "$anchor_id" \
+    --arg cwd "$cwd" \
+    '{socket: $socket, block_id: $block_id, anchor_block: $anchor_block, cwd: $cwd}' >"$tmp_sf"
+  mv -f "$tmp_sf" "$sf"
+
+  jq -nc \
+    --arg socket "$SOCK" \
+    --arg block_id "$block_id" \
+    --arg anchor_block "$anchor_id" \
+    --arg state_file "$sf" \
+    --argjson nvim "$ping_out" \
+    '{ok: true, socket: $socket, block_id: $block_id, anchor_block: $anchor_block, state_file: $state_file, nvim: $nvim}'
+}
+
+cmd_close() {
+  require_cmd jq
+
+  local force=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --force|-f)
+        force=1
+        shift
+        ;;
+      --sock)
+        [[ $# -ge 2 ]] || fail "--sock requires a value"
+        SOCK="$2"
+        shift 2
+        ;;
+      --sock=*)
+        SOCK="${1#*=}"
+        shift
+        ;;
+      --block)
+        [[ $# -ge 2 ]] || fail "--block requires a value"
+        BLOCK="$2"
+        shift 2
+        ;;
+      --block=*)
+        BLOCK="${1#*=}"
+        shift
+        ;;
+      --state)
+        [[ $# -ge 2 ]] || fail "--state requires a value"
+        STATE_FILE="$2"
+        shift 2
+        ;;
+      --state=*)
+        STATE_FILE="${1#*=}"
+        shift
+        ;;
+      -h|--help)
+        usage
+        exit 0
+        ;;
+      *)
+        fail "unknown option for close: $1"
+        ;;
+    esac
+  done
+
+  local explicit_sock="$SOCK"
+  if [[ -z "$SOCK" || -z "$BLOCK" ]]; then
+    load_state
+  fi
+  local sf
+  sf="$(resolve_state_file || true)"
+
+  local rpc_quit="skipped"
+  if [[ -n "$SOCK" && -S "$SOCK" ]]; then
+    local quit_out=""
+    if quit_out="$(run_lua "$SOCK" quit 2>/dev/null)"; then
+      local reason
+      reason="$(printf '%s' "$quit_out" | jq -r '.reason // empty' 2>/dev/null || true)"
+      if [[ "$reason" == "modified_buffers" ]]; then
+        if [[ $force -eq 0 ]]; then
+          printf '%s\n' "$quit_out"
+          exit 1
+        fi
+        rpc_quit="modified_buffers_forced"
+      else
+        rpc_quit="ok"
+        # Give Neovim a moment to exit cleanly via :qa before checking the Rex pane
+        local i
+        for (( i = 0; i < 20; i++ )); do
+          [[ ! -S "$SOCK" ]] && break
+          sleep 0.05
+        done
+      fi
+    else
+      rpc_quit="unreachable"
+    fi
+  fi
+
+  local pane_closed=false
+  if [[ -n "$BLOCK" ]] && command -v rex >/dev/null 2>&1; then
+    if rex block call -b "$BLOCK" process >/dev/null 2>&1; then
+      if rex block close "$BLOCK" >/dev/null 2>&1; then
+        pane_closed=true
+      fi
+    fi
+  fi
+
+  if [[ -n "$SOCK" ]]; then
+    rm -f "$SOCK"
+  fi
+  if [[ -n "$sf" && -f "$sf" ]]; then
+    local state_sock
+    state_sock="$(jq -r '.socket // empty' "$sf" 2>/dev/null || true)"
+    if [[ -z "$explicit_sock" || "$state_sock" == "$explicit_sock" ]]; then
+      rm -f "$sf"
+    fi
+  fi
+
+  jq -nc \
+    --arg socket "${SOCK:-}" \
+    --arg block_id "${BLOCK:-}" \
+    --arg rpc_quit "$rpc_quit" \
+    --argjson pane_closed "$pane_closed" \
+    '{ok: true, closed: true, socket: $socket, block_id: $block_id, rpc_quit: $rpc_quit, pane_closed: $pane_closed}'
+}
+
+cmd_info() {
+  require_cmd jq
+  load_state
+  local sf
+  sf="$(resolve_state_file || true)"
+  local sock_exists=false
+  [[ -n "$SOCK" && -S "$SOCK" ]] && sock_exists=true
+  local state_exists=false
+  [[ -n "$sf" && -f "$sf" ]] && state_exists=true
+
+  jq -nc \
+    --arg socket "${SOCK:-}" \
+    --arg block_id "${BLOCK:-}" \
+    --arg anchor_block "${ANCHOR:-}" \
+    --arg state_file "${sf:-}" \
+    --argjson socket_exists "$sock_exists" \
+    --argjson state_exists "$state_exists" \
+    '{ok: true, socket: $socket, block_id: $block_id, anchor_block: $anchor_block, state_file: $state_file, socket_exists: $socket_exists, state_exists: $state_exists}'
+}
+
+case "$CMD" in
+  open)
+    cmd_open "$@"
+    ;;
+  close)
+    cmd_close "$@"
+    ;;
+  info)
+    cmd_info "$@"
+    ;;
+  ping|state|qflist|stop|annotate|compare|unsplit|diagram|close-diagram|clear|quit)
+    if [[ -z "$SOCK" ]]; then
+      load_state
+    fi
+    [[ -n "$SOCK" ]] || fail "no tour socket found (run 'tour open' first, or pass --sock / set TOUR_SOCK)"
+    exec nvim --clean -u NONE -l "$LUA_SCRIPT" "$SOCK" "$CMD" "$@"
+    ;;
+  help)
+    usage
+    ;;
+  *)
+    fail "unknown command: $CMD"
+    ;;
+esac

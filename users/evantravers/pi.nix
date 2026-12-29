@@ -106,6 +106,7 @@ in
     };
 
     programs.pi.extensions."clue-menu.ts" = ./.config/pi/agent/extensions/clue-menu.ts;
+    programs.pi.skills.code-tour = ./.config/pi/agent/skills/code-tour;
 
     xdg.configFile = lib.mkMerge [
       { "${agentDir}/clue-menu.json".source = ./.config/pi/agent/clue-menu.json; }
