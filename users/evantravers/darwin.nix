@@ -99,7 +99,9 @@
         FXDefaultSearchScope = "SCcf";
         FXEnableExtensionChangeWarning = false;
         ShowPathbar = true;
+        _FXSortFoldersFirst = true;
       };
+      controlcenter.BatteryShowPercentage = true;
       trackpad = {
         Clicking = true;
         TrackpadRightClick = true;
