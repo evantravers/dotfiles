@@ -116,11 +116,11 @@
         "systems": "systems"
       },
       "locked": {
-        "lastModified": 1798776771,
-        "narHash": "sha256-e4+iEKRHdc422ZxXpDYOyH3MiCwhgU0jB6FvkTGEX1o=",
+        "lastModified": 1798849492,
+        "narHash": "sha256-hLNXmU4lqx4qXcF0/ApidAKJLG28IutRlCq/4XVsHwg=",
         "owner": "numtide",
         "repo": "llm-agents.nix",
-        "rev": "0ba35a7cc90bde0fface5ade51b481387d23dcc6",
+        "rev": "6c1486b23384a790883c44c9a272abec4bc9f756",
         "type": "github"
       },
       "original": {
@@ -132,11 +132,11 @@
     "mini-nvim": {
       "flake": false,
       "locked": {
-        "lastModified": 1798712244,
-        "narHash": "sha256-3y3VySzonTbJqHSBlcmqNzgsvt9JJrJF5IDMCXujBUM=",
+        "lastModified": 1798797876,
+        "narHash": "sha256-ea+2z1lIuSnhuwH2rCAuLX/Pjjm3W4tToQfYcJwQzWM=",
         "owner": "nvim-mini",
         "repo": "mini.nvim",
-        "rev": "39468cd51bbab2ac36688294393977d0c6e53ff2",
+        "rev": "c2aa48557b5ee2feed264bfdaef22e6aa3f38055",
         "type": "github"
       },
       "original": {
